@@ -88,6 +88,12 @@ See the [guide](docs/index.md): [getting started](docs/getting-started.md),
 76 tests · 44 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
+## Contributing
+
+Issues and pull requests are welcome, from people and from coding agents alike: bug reports,
+reproductions, PHP behaviour the port gets wrong, docs fixes and features. See
+[CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run.
+
 ## Credits
 
 Based on [mews/captcha](https://github.com/mewebstudio/captcha) by MeWebStudio (Muharrem ERİN), MIT. The

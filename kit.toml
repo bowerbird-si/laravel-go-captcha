@@ -3,7 +3,7 @@
 
 [kit]
 version = "0.1.0"
-commit = "aeef49a8d819cf5d9b1d8c792cb2aa115fab748c"
+commit = "51353e5370ec8d5e2ecb491a7a71fe1b0908e44c"
 
 [package]
 name = "laravel-go-captcha"

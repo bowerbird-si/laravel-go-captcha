@@ -1,9 +1,14 @@
 # Contributing to laravel-go-captcha
 
 Thank you for helping. The general guide is the organisation's
-[CONTRIBUTING.md](https://github.com/bowerbird-si/package-kit/blob/f9400cc5ca8527334e74f05989bfd0312c2be48d/CONTRIBUTING.md), and the rules
-are the [package standards](https://github.com/bowerbird-si/package-kit/blob/f9400cc5ca8527334e74f05989bfd0312c2be48d/STANDARDS.md). This
+[CONTRIBUTING.md](https://github.com/bowerbird-si/package-kit/blob/51353e5370ec8d5e2ecb491a7a71fe1b0908e44c/CONTRIBUTING.md), and the rules
+are the [package standards](https://github.com/bowerbird-si/package-kit/blob/51353e5370ec8d5e2ecb491a7a71fe1b0908e44c/STANDARDS.md). This
 page adds what is specific to this package.
+
+Every kind of contribution is welcome: an issue, a reproduction, a failing test, a PHP case that behaves
+differently, a docs fix or a feature. Pull requests written with AI assistants or by coding agents are
+welcome too, on the same bar as any other: the tests and `scripts/kit ci` pass, and the description says
+what you checked.
 
 ## Run the checks
 
