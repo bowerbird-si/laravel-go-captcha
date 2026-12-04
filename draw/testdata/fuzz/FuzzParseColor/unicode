@@ -1,0 +1,2 @@
+go test fuzz v1
+string("rgba(10,\u00a020,30,50%)")

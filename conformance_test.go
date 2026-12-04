@@ -22,7 +22,7 @@ type phpProfile struct {
 	TextLeftPadding                                int
 	Expire                                         int
 	MarginTop                                      int
-	FontColors                                     []string
+	FontColors, Fonts, Backgrounds                 []string
 	Characters                                     []any
 }
 
@@ -46,7 +46,7 @@ func fromGo(p captcha.Profile, chars []string) phpProfile {
 		LineColor: p.LineColor, Contrast: p.Contrast, Quality: p.Quality, Sharpen: p.Sharpen, Blur: p.Blur,
 		BgImage: p.BgImage, BgColor: p.BgColor, Invert: p.Invert, Sensitive: p.Sensitive, Math: p.Math,
 		TextLeftPadding: p.TextLeftPadding, Expire: int(p.Expire / time.Second), MarginTop: p.MarginTop,
-		FontColors: p.FontColors,
+		FontColors: p.FontColors, Fonts: p.Fonts, Backgrounds: p.Backgrounds,
 	}
 	if out.FontColors == nil {
 		out.FontColors = []string{}
@@ -70,9 +70,15 @@ func normalize(p phpProfile) phpProfile {
 // The five shipped profiles match PHP's effective settings.
 func TestShippedProfilesMatchPHP(t *testing.T) {
 	var f struct {
-		Profiles map[string]phpProfile `json:"profiles"`
+		ClassDefaults phpProfile            `json:"class_defaults"`
+		Profiles      map[string]phpProfile `json:"profiles"`
 	}
 	readFixture(t, "profiles.json", &f)
+	// Go keeps the alphabet in Config and Defaults leaves the profile override nil.
+	f.ClassDefaults.Characters = nil
+	if got, want := fromGo(captcha.Defaults(), nil), normalize(f.ClassDefaults); !reflect.DeepEqual(got, want) {
+		t.Errorf("class defaults:\n go  %+v\n php %+v", got, want)
+	}
 	got := captcha.PHPProfiles()
 	if len(got) != len(f.Profiles) {
 		t.Fatalf("%d profiles, PHP has %d", len(got), len(f.Profiles))

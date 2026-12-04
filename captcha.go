@@ -23,18 +23,21 @@ import (
 	"go.laravel.com/rate"
 	"go.laravel.com/web"
 
+	"github.com/bowerbird-si/laravel-go-captcha/draw"
 	"github.com/bowerbird-si/laravel-go-captcha/internal/challenge"
 )
 
 // Captcha is the package and its service. Install it with
 // laravel.Options.Packages, and reach it from a context with [From].
 type Captcha struct {
-	configure []func(cfg *Config)
-	cfg       Config
-	renderer  Renderer
-	storeOnce sync.Once
-	storeErr  error
-	rateOnce  sync.Once
+	configure   []func(cfg *Config)
+	cfg         Config
+	renderer    Renderer
+	drawing     draw.Renderer
+	renderSlots chan struct{}
+	storeOnce   sync.Once
+	storeErr    error
+	rateOnce    sync.Once
 
 	// record, when set by captchatest, receives every issued answer.
 	record func(key, answer string)
@@ -64,7 +67,7 @@ func (c *Captcha) RecordAnswers(record func(key, answer string)) {
 	c.record = record
 }
 
-// UseRenderer replaces the image renderer.
+// UseRenderer replaces PHP's Captcha::create image renderer. Call it before serving requests.
 func (c *Captcha) UseRenderer(r Renderer) {
 	c.renderer = r
 }
@@ -88,13 +91,16 @@ func (c *Captcha) Register(app *laravel.Registrar) error {
 	if err := checkStoreName(app.Config(), cfg); err != nil {
 		return err
 	}
+	drawing, err := prepareRenderer(cfg)
+	if err != nil {
+		return fmt.Errorf("captcha: %w", err)
+	}
+	c.drawing = drawing
+	c.renderSlots = make(chan struct{}, cfg.renderLimit())
 	c.cfg = cfg
 	c.storeOnce = sync.Once{}
 	c.storeErr = nil
 	c.rateOnce = sync.Once{}
-	if c.renderer == nil {
-		c.renderer = plainRenderer{}
-	}
 
 	app.Services(c)
 	app.Errors(web.Errors{DontFlash: []string{cfg.Field, cfg.KeyField}})
@@ -244,17 +250,17 @@ func (c *Captcha) Issue(ctx context.Context, profile string) (Challenge, error) 
 		return Challenge{}, err
 	}
 	text, answer := generate(p, c.cfg.Characters)
+	img, err := c.render(ctx, name, p, text)
+	if err != nil {
+		return Challenge{}, err
+	}
 	var rec challenge.Record
-	err := c.withStore(ctx, func(s challenge.Store, sctx context.Context, keys [][]byte) error {
+	err = c.withStore(ctx, func(s challenge.Store, sctx context.Context, keys [][]byte) error {
 		var err error
 		rec, err = c.create(sctx, s, keys[0], challenge.Keyed, "", name, p, answer, date.Now(ctx))
 
 		return err
 	})
-	if err != nil {
-		return Challenge{}, err
-	}
-	img, err := c.renderer.Render(p, text)
 	if err != nil {
 		return Challenge{}, err
 	}
@@ -462,13 +468,17 @@ func (c *Captcha) check(ctx context.Context, key string, want challenge.Expect, 
 
 // issueSession creates r's session challenge for profile, replacing the
 // previous one, and records its id in the session.
-func (c *Captcha) issueSession(r *web.Request, name string, p Profile) ([]string, error) {
+func (c *Captcha) issueSession(r *web.Request, name string, p Profile) ([]byte, error) {
 	if err := c.limitIssue(r); err != nil {
 		return nil, err
 	}
 	text, answer := generate(p, c.cfg.Characters)
+	img, err := c.render(r, name, p, text)
+	if err != nil {
+		return nil, err
+	}
 	var rec challenge.Record
-	err := c.withStore(r, func(s challenge.Store, sctx context.Context, keys [][]byte) error {
+	err = c.withStore(r, func(s challenge.Store, sctx context.Context, keys [][]byte) error {
 		var err error
 		rec, err = c.create(sctx, s, keys[0], challenge.Session, r.Session().ID(), name, p, answer, date.Now(r))
 
@@ -487,5 +497,5 @@ func (c *Captcha) issueSession(r *web.Request, name string, p Profile) ([]string
 		c.record("session:"+name, answer)
 	}
 
-	return text, nil
+	return img, nil
 }

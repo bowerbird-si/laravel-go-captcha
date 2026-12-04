@@ -42,13 +42,9 @@ func (c *Captcha) imageRoute(r *web.Request) *web.Response {
 	if !r.HasSession() {
 		return web.Fail(errors.New("captcha: the image route has no session: keep it in the web middleware group"))
 	}
-	text, err := c.issueSession(r, name, p)
+	img, err := c.issueSession(r, name, p)
 	if err != nil {
-		return web.Fail(err)
-	}
-	img, err := c.renderer.Render(p, text)
-	if err != nil {
-		return web.Fail(err)
+		return issueFailure(err)
 	}
 
 	return imageHeaders(&web.Response{Status: http.StatusOK, Header: http.Header{}, Body: img})
@@ -70,9 +66,18 @@ func (c *Captcha) apiRoute(r *web.Request) *web.Response {
 	}
 	ch, err := c.Issue(r, name)
 	if err != nil {
-		return web.Fail(err)
+		return issueFailure(err)
 	}
 	res := web.JSON(map[string]any{"sensitive": ch.Sensitive, "key": ch.Key, "img": ch.DataURI()})
 
 	return ch.NoStore(res)
+}
+
+func issueFailure(err error) *web.Response {
+	if errors.Is(err, ErrRendererBusy) {
+		res := web.Abort(http.StatusServiceUnavailable)
+		res.Header.Set("Cache-Control", "no-store")
+		return res
+	}
+	return web.Fail(err)
 }
