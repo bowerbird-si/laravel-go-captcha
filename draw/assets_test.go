@@ -3,6 +3,7 @@ package draw
 import (
 	"bytes"
 	"encoding/binary"
+	"fmt"
 	"hash/crc32"
 	"image"
 	"image/color"
@@ -26,6 +27,12 @@ func testPNG(t *testing.T) []byte {
 }
 
 func TestAssetCache(t *testing.T) {
+	t.Run("deduplicates allocations", testAssetCacheDeduplicatesAllocations)
+	t.Run("file size limit", testStartupRejectsOversizedAssetFiles)
+	t.Run("aggregate pixel budget", testStartupCountsDecodedAndResizedPixelsAgainstOneBudget)
+}
+
+func testAssetCacheDeduplicatesAllocations(t *testing.T) {
 	fsys := fstest.MapFS{
 		"fonts/test.ttf": {Data: goregular.TTF},
 		"bgs/test.png":   {Data: testPNG(t)},
@@ -80,5 +87,57 @@ func TestOversizedBackgroundRejectedBeforeDecode(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "pixel limit") {
 		t.Fatalf("got %v, want the background size limit error", err)
+	}
+}
+
+func testStartupRejectsOversizedAssetFiles(t *testing.T) {
+	for _, name := range []string{"test.ttf", "test.png"} {
+		t.Run(name, func(t *testing.T) {
+			fsys := fstest.MapFS{
+				"test.ttf": {Data: goregular.TTF},
+				"test.png": {Data: testPNG(t)},
+			}
+			const limit = 8 << 20
+			data := make([]byte, limit+1)
+			copy(data, fsys[name].Data)
+			fsys[name].Data = data
+			_, err := New(nil, Assets{FS: fsys, Fonts: []string{"test.ttf"}, Backgrounds: []string{"test.png"}})
+			if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "8 MiB") {
+				t.Fatalf("got %v, want the size limit error for %s", err, name)
+			}
+		})
+	}
+}
+
+func testStartupCountsDecodedAndResizedPixelsAgainstOneBudget(t *testing.T) {
+	// Four 4000×4000 files fit the budget exactly. Any additional
+	// decoded file or profile resize must fail before allocating pixels.
+	img := image.NewPaletted(image.Rect(0, 0, 4000, 4000), color.Palette{color.White})
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, img); err != nil {
+		t.Fatal(err)
+	}
+	for _, stage := range []string{"decode", "resize"} {
+		t.Run(stage, func(t *testing.T) {
+			fsys := fstest.MapFS{"test.ttf": {Data: goregular.TTF}}
+			var profiles map[string]Profile
+			n := 5
+			if stage == "resize" {
+				n = 4
+				profiles = map[string]Profile{
+					"default": {
+						Width: 100, Height: 40, Length: 4, Quality: 80, LineWidth: 1,
+						BgColor: "white", LineColor: "black",
+					},
+				}
+			}
+			for i := range n {
+				fsys[fmt.Sprintf("bgs/%d.png", i)] = &fstest.MapFile{Data: buf.Bytes()}
+			}
+			_, err := New(profiles, Assets{FS: fsys, Fonts: []string{"test.ttf"}, Backgrounds: []string{"bgs"}})
+			if err == nil || !strings.Contains(err.Error(), "64000000 pixel budget") {
+				t.Fatalf("got %v, want the aggregate background pixel budget error", err)
+			}
+		})
 	}
 }

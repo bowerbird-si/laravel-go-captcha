@@ -8,6 +8,7 @@ import (
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
+	"io"
 	"io/fs"
 	"os"
 	"path"
@@ -28,7 +29,11 @@ type Assets struct {
 	Fonts, Backgrounds []string
 }
 
-const maxBackgroundPixels = 16_000_000
+const (
+	maxAssetBytes             = 8 << 20
+	maxBackgroundPixels       = 16_000_000
+	maxCachedBackgroundPixels = 64_000_000
+)
 
 type assetLoader struct {
 	sourceFS           fs.FS
@@ -36,6 +41,7 @@ type assetLoader struct {
 	fonts              map[string]*sfnt.Font
 	backgrounds        map[string]image.Image
 	resized            map[backgroundSize]*image.RGBA
+	backgroundPixels   int
 	defaultFonts       []*sfnt.Font
 	defaultBackgrounds []string
 }
@@ -157,11 +163,7 @@ func (l *assetLoader) loadFont(name string) (*sfnt.Font, error) {
 	if f := l.fonts[name]; f != nil {
 		return f, nil
 	}
-	fsys, file, err := l.asset(name)
-	if err != nil {
-		return nil, err
-	}
-	data, err := fs.ReadFile(fsys, file)
+	data, err := l.readAsset(name)
 	if err != nil {
 		return nil, err
 	}
@@ -172,6 +174,44 @@ func (l *assetLoader) loadFont(name string) (*sfnt.Font, error) {
 	l.fonts[name] = f
 
 	return f, nil
+}
+
+// readAsset checks the reported size before reading and bounds the read even
+// if the filesystem reports a stale or inaccurate size.
+func (l *assetLoader) readAsset(name string) ([]byte, error) {
+	fsys, file, err := l.asset(name)
+	if err != nil {
+		return nil, err
+	}
+	f, err := fsys.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	info, err := f.Stat()
+	if err != nil {
+		return nil, err
+	}
+	if info.Size() > maxAssetBytes {
+		return nil, fmt.Errorf("asset exceeds the 8 MiB file limit")
+	}
+	data, err := io.ReadAll(io.LimitReader(f, maxAssetBytes+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(data) > maxAssetBytes {
+		return nil, fmt.Errorf("asset exceeds the 8 MiB file limit")
+	}
+	return data, nil
+}
+
+func (l *assetLoader) reserveBackgroundPixels(width, height int) error {
+	pixels := width * height
+	if pixels > maxCachedBackgroundPixels-l.backgroundPixels {
+		return fmt.Errorf("decoded and resized backgrounds exceed the %d pixel budget", maxCachedBackgroundPixels)
+	}
+	l.backgroundPixels += pixels
+	return nil
 }
 
 func (l *assetLoader) backgroundFiles(paths []string) ([]string, error) {
@@ -196,6 +236,9 @@ func (l *assetLoader) backgroundSet(paths []string, size image.Point) ([]*image.
 			if err != nil {
 				return nil, fmt.Errorf("%q: %w", name, err)
 			}
+			if err := l.reserveBackgroundPixels(size.X, size.Y); err != nil {
+				return nil, fmt.Errorf("%q at %dx%d: %w", name, size.X, size.Y, err)
+			}
 			resized = resizeBackground(img, size)
 			l.resized[key] = resized
 		}
@@ -209,11 +252,7 @@ func (l *assetLoader) loadBackground(name string) (image.Image, error) {
 	if img := l.backgrounds[name]; img != nil {
 		return img, nil
 	}
-	fsys, file, err := l.asset(name)
-	if err != nil {
-		return nil, err
-	}
-	data, err := fs.ReadFile(fsys, file)
+	data, err := l.readAsset(name)
 	if err != nil {
 		return nil, err
 	}
@@ -223,6 +262,9 @@ func (l *assetLoader) loadBackground(name string) (image.Image, error) {
 	}
 	if config.Width <= 0 || config.Height <= 0 || config.Width > maxBackgroundPixels/config.Height {
 		return nil, fmt.Errorf("background %dx%d exceeds the %d pixel limit", config.Width, config.Height, maxBackgroundPixels)
+	}
+	if err := l.reserveBackgroundPixels(config.Width, config.Height); err != nil {
+		return nil, err
 	}
 	img, _, err := image.Decode(bytes.NewReader(data))
 	if err != nil {

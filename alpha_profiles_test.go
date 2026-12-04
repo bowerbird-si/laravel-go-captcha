@@ -117,7 +117,7 @@ func TestProfileReplacementReachesIssuance(t *testing.T) {
 				t.Fatalf("renderer received profile %+v, want %+v", got, want)
 			}
 			drawn = strings.Join(entries, "")
-			return []byte{0xff, 0xd8, 0xff, 0xd9}, nil
+			return blankJPEG(got)
 		})
 	})
 	rec := captchatest.Record(pkg)

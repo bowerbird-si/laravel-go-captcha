@@ -180,6 +180,9 @@ func Check(ctx context.Context, store Store, key string, keys [][]byte, want Exp
 
 			return Verdict{Kind: Missing}, nil
 		}
+		if want.Mode == Session && want.ID == "" {
+			want.ID = r.ID
+		}
 		if r.State != StateOpen {
 			if r.State == StateExhausted {
 				return Verdict{Kind: Exhausted}, nil

@@ -1,9 +1,12 @@
 package captcha
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"errors"
+	"fmt"
+	"image/jpeg"
 	"time"
 
 	"github.com/bowerbird-si/laravel-go-captcha/draw"
@@ -62,8 +65,12 @@ func (c *Captcha) render(ctx context.Context, name string, p Profile, text []str
 		if err != nil {
 			return nil, err
 		}
-		if len(img) < 2 || img[0] != 0xff || img[1] != 0xd8 {
-			return nil, errors.New("captcha: renderer did not return a JPEG")
+		meta, err := jpeg.DecodeConfig(bytes.NewReader(img))
+		if err != nil {
+			return nil, fmt.Errorf("captcha: renderer returned an invalid JPEG header: %w", err)
+		}
+		if meta.Width != p.Width || meta.Height != p.Height {
+			return nil, fmt.Errorf("captcha: renderer returned a %dx%d JPEG, want %dx%d", meta.Width, meta.Height, p.Width, p.Height)
 		}
 		return img, ctx.Err()
 	}

@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"strconv"
+	"strings"
 	"sync"
 	"unicode/utf8"
 
@@ -166,6 +168,13 @@ func captureCaptchaInput(r *web.Request, next web.Next) *web.Response {
 		}
 		return value
 	})
+	// QueryInto and ValidateInto parse independent inputs, but Transform
+	// visits both. Cache the query first and drop its flags so they cannot
+	// invalidate a submitted body field at the same path.
+	if r.URL.RawQuery != "" {
+		_ = r.QueryInto(&struct{}{})
+		input.invalid = nil
+	}
 	return next(r.WithContext(context.WithValue(r.Context(), captchaInputKey{}, input)))
 }
 
@@ -178,7 +187,37 @@ func (in *captchaInput) answer(field validation.Field) string {
 	if in.flags(field.Path)&invalidAnswer != 0 {
 		return string(utf8.RuneError) // Count it as a wrong attempt.
 	}
+	if in != nil && nonStringInput(field.Input(), field.Path) {
+		return string(utf8.RuneError)
+	}
 	return field.String()
+}
+
+// A field's dot path can also name a literal key. Check both shapes so a
+// string at one spelling cannot hide a non-string value at the other.
+func nonStringInput(value any, path string) bool {
+	head, rest, nested := strings.Cut(path, ".")
+	switch node := value.(type) {
+	case map[string]any:
+		if submitted := node[path]; submitted != nil {
+			if _, ok := submitted.(string); !ok {
+				return true
+			}
+		}
+		return nested && nonStringInput(node[head], rest)
+	case []any:
+		index, err := strconv.Atoi(head)
+		if err != nil || index < 0 || index >= len(node) {
+			return false
+		}
+		if nested {
+			return nonStringInput(node[index], rest)
+		}
+		_, isString := node[index].(string)
+		return node[index] != nil && !isString
+	default:
+		return false
+	}
 }
 
 func (in *captchaInput) rawInvalidID(path string) bool {

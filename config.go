@@ -164,8 +164,10 @@ type Config struct {
 	// SingleProcess allows a process-local store (memory), for an application
 	// that runs exactly one process. CAPTCHA_SINGLE_PROCESS sets it.
 	SingleProcess bool
-	// TrustStore accepts a custom cache store: it states the store is shared
-	// between processes and supports atomic compare-and-swap and atomic counters.
+	// TrustStore confirms the resolved cache store is shared between processes
+	// and supports atomic compare-and-swap and counters. In production, a
+	// database cache configured with SQLite also requires it to confirm the
+	// resolved store uses a separate database file.
 	TrustStore bool
 	// Throttle is how many challenges a client may get per minute, on every
 	// entry point; 0 turns it off. CAPTCHA_THROTTLE sets it.

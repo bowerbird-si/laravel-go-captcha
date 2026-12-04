@@ -192,6 +192,11 @@ func TestBinding(t *testing.T) {
 }
 
 func TestLatestSessionImageWins(t *testing.T) {
+	t.Run("with a generation marker", testSessionGenerationMarker)
+	t.Run("store fallback pins generation across swap retries", testSessionFallbackStaysBoundAcrossSwapRetries)
+}
+
+func testSessionGenerationMarker(t *testing.T) {
 	s, now := memoryStore(), time.Now()
 	old := issue(t, s, "slot", Issue{Mode: Session, Profile: "default", Answer: "old", Max: 1, Lifetime: time.Minute}, now)
 	cur := issue(t, s, "slot", Issue{Mode: Session, Profile: "default", Answer: "new", Max: 1, Lifetime: time.Minute}, now)
@@ -200,6 +205,35 @@ func TestLatestSessionImageWins(t *testing.T) {
 	}
 	if v := check(t, s, "slot", Expect{Mode: Session, Profile: "default", ID: cur.ID}, "new", now); v.Kind != Passed {
 		t.Fatalf("latest image: %+v", v)
+	}
+}
+
+type replacingSessionStore struct {
+	Store
+	replace func()
+}
+
+func (s *replacingSessionStore) CompareAndSwap(ctx context.Context, key string, old, next []byte, ttl time.Duration) (bool, error) {
+	if s.replace != nil {
+		s.replace()
+		s.replace = nil
+	}
+	return s.Store.CompareAndSwap(ctx, key, old, next, ttl)
+}
+
+func testSessionFallbackStaysBoundAcrossSwapRetries(t *testing.T) {
+	s, now := memoryStore(), time.Now()
+	in := Issue{Mode: Session, Profile: "default", Answer: "abc", Max: 1, Lifetime: time.Minute}
+	issue(t, s, "slot", in, now)
+	var replacement Record
+	replacing := &replacingSessionStore{Store: s, replace: func() {
+		replacement = issue(t, s, "slot", in, now)
+	}}
+	if v := check(t, replacing, "slot", Expect{Mode: Session, Profile: "default"}, in.Answer, now); v.Kind != Missing || !v.Stale() {
+		t.Fatalf("check without a marker after replacement = %+v, want stale missing", v)
+	}
+	if v := check(t, s, "slot", Expect{Mode: Session, Profile: "default", ID: replacement.ID}, in.Answer, now); v.Kind != Passed {
+		t.Fatalf("new generation should still be open, got %+v", v)
 	}
 }
 

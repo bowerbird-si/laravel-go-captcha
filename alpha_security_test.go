@@ -1,10 +1,15 @@
 package captcha_test
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"image"
+	"image/jpeg"
 	"net/http"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -23,6 +28,7 @@ import (
 
 	captcha "github.com/bowerbird-si/laravel-go-captcha"
 	"github.com/bowerbird-si/laravel-go-captcha/captchatest"
+	"github.com/bowerbird-si/laravel-go-captcha/internal/challenge"
 )
 
 type customCache struct{ cache.Store }
@@ -64,7 +70,12 @@ func TestProductionCacheTrustUsesResolvedType(t *testing.T) {
 	}
 }
 
-func TestProductionSQLiteCacheRequiresSeparateFile(t *testing.T) {
+func TestProductionSQLiteCache(t *testing.T) {
+	t.Run("configured file identity", testProductionSQLiteCacheFileIdentity)
+	t.Run("injected store requires trust", testProductionSQLiteInjectedDatabaseStoreRequiresTrust)
+}
+
+func testProductionSQLiteCacheFileIdentity(t *testing.T) {
 	dir := t.TempDir()
 	appFile := filepath.Join(dir, "app.db")
 	for _, tc := range []struct{ name, cacheURL, want string }{
@@ -72,6 +83,7 @@ func TestProductionSQLiteCacheRequiresSeparateFile(t *testing.T) {
 		{"named connection to the same file", "sqlite://" + appFile + "?mode=rwc", "different file"},
 		{"memory", "sqlite::memory:", "in-memory"},
 		{"distinct file", "sqlite:" + filepath.Join(dir, "cache.db"), ""},
+		{"unlinked file", "sqlite:" + filepath.Join(dir, "unlinked.db"), "SQLite database file identity"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := laraveltest.Config()
@@ -83,10 +95,20 @@ func TestProductionSQLiteCacheRequiresSeparateFile(t *testing.T) {
 				cfg.Cache.Connection = "captcha"
 				cfg.Database.Connections = map[string]config.Connection{"captcha": {URL: tc.cacheURL}}
 			}
-			app, err := laravel.New(laravel.Options{
+			options := laravel.Options{
 				Config: cfg, Drivers: []db.Driver{sqlite.Driver},
-				Packages: []laravel.Package{newTestCaptcha()},
-			})
+				Packages: []laravel.Package{newTestCaptcha(func(c *captcha.Config) { c.TrustStore = true })},
+			}
+			if tc.name == "unlinked file" {
+				options.QueryListener = func(_ context.Context, event db.ExecutedQuery) {
+					if strings.EqualFold(event.SQL, "PRAGMA database_list") {
+						if err := os.Remove(filepath.Join(dir, "unlinked.db")); err != nil && !errors.Is(err, os.ErrNotExist) {
+							t.Error(err)
+						}
+					}
+				}
+			}
+			app, err := laravel.New(options)
 			if app != nil {
 				defer app.Close()
 			}
@@ -94,6 +116,35 @@ func TestProductionSQLiteCacheRequiresSeparateFile(t *testing.T) {
 				t.Fatalf("boot = %v, want %q", err, tc.want)
 			}
 		})
+	}
+}
+
+func testProductionSQLiteInjectedDatabaseStoreRequiresTrust(t *testing.T) {
+	conn, err := db.Open(db.Config{URL: "sqlite::memory:"}, sqlite.Driver)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	for _, trust := range []bool{false, true} {
+		dir := t.TempDir()
+		cfg := laraveltest.Config()
+		cfg.App.Env = config.Production
+		cfg.App.BasePath = dir
+		cfg.Database.URL = "sqlite:app.db"
+		cfg.Database.Connections = map[string]config.Connection{"captcha": {URL: "sqlite:" + filepath.Join(dir, "cache.db")}}
+		cfg.Cache.Store, cfg.Cache.Connection = "database", "captcha"
+		app, err := laravel.New(laravel.Options{
+			Config: cfg, Drivers: []db.Driver{sqlite.Driver},
+			Cache:    cache.NewDatabaseStore(conn, "cache", conn, "cache_locks"),
+			Packages: []laravel.Package{newTestCaptcha(func(c *captcha.Config) { c.TrustStore = trust })},
+		})
+		if app != nil {
+			app.Close()
+		}
+		if trust && err != nil || !trust && (err == nil || !strings.Contains(err.Error(), "TrustStore")) {
+			t.Fatalf("boot with TrustStore=%v returned %v", trust, err)
+		}
 	}
 }
 
@@ -201,7 +252,13 @@ func TestUnknownProfileDoesNotReserveFailureQuota(t *testing.T) {
 	}
 }
 
-func TestHTTPRulesLimitAnswersBeforeTrimming(t *testing.T) {
+func TestHTTPAnswerValidation(t *testing.T) {
+	t.Run("raw length before trimming", testHTTPRulesLimitAnswersBeforeTrimming)
+	t.Run("non-string answers count as wrong", testHTTPRulesRejectNonStringAnswersAndCountAttempts)
+	t.Run("body is independent of query", testHTTPRulesUseBodyEvenWhenQueryHasInvalidCaptcha)
+}
+
+func testHTTPRulesLimitAnswersBeforeTrimming(t *testing.T) {
 	app, rec := newApp(t)
 	for _, size := range []int{257, 256} {
 		app.Get("/captcha/contact").AssertOK()
@@ -233,6 +290,83 @@ func TestHTTPRulesLimitAnswersBeforeTrimming(t *testing.T) {
 	submitKeyed(app, key, answer).AssertOK()
 }
 
+func testHTTPRulesRejectNonStringAnswersAndCountAttempts(t *testing.T) {
+	type payload struct {
+		Answer any    `json:"captcha"`
+		Key    string `json:"captcha_key"`
+	}
+	for name, value := range map[string]any{
+		"number":  json.Number("1." + strings.Repeat("0", 256)),
+		"boolean": true,
+		"array":   []string{"1"},
+		"object":  map[string]string{"value": "1"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			pkg := newTestCaptcha(func(c *captcha.Config) {
+				c.SingleProcess = true
+				c.Failures = 1
+				p := c.Profiles["default"]
+				p.Characters, p.Length = []string{"1"}, 1
+				p.Attempts, p.Expire = 2, 2*time.Minute
+				c.Profiles["default"] = p
+			})
+			app := laraveltest.New(t, laravel.Options{
+				Packages: []laravel.Package{pkg},
+				Routes: laravel.Routes{API: func(route *routing.Router, _ *config.Config) {
+					route.Post("/check", func(r *web.Request) *web.Response {
+						var form payload
+						if err := r.ValidateInto(&form, rule.Field(&form.Answer, captcha.Keyed())); err != nil {
+							return web.Fail(err)
+						}
+						return web.Text("ok")
+					})
+				}},
+			}).FreezeSecond()
+			key := issueKey(t, app.Context(), "")
+			app.PostJSON("/api/check", payload{Answer: value, Key: key}).AssertUnprocessable().
+				AssertInvalidMessage("captcha", "The captcha is incorrect.")
+			record := cachedRecord[challenge.Record](t, app.Context(), "captcha:k:"+key)
+			if record.Used != 1 {
+				t.Fatalf("malformed answer used %d attempts, want 1", record.Used)
+			}
+			app.PostJSON("/api/check", payload{Answer: "1", Key: key}).AssertUnprocessable().
+				AssertInvalidMessage("captcha", "Too many wrong answers. Please try again in a minute.")
+			app.Travel(time.Minute)
+			app.PostJSON("/api/check", payload{Answer: "1", Key: key}).AssertOK()
+		})
+	}
+}
+
+func testHTTPRulesUseBodyEvenWhenQueryHasInvalidCaptcha(t *testing.T) {
+	pkg := newTestCaptcha(func(c *captcha.Config) { c.SingleProcess = true })
+	rec := captchatest.Record(pkg)
+	app := laraveltest.New(t, laravel.Options{
+		Packages: []laravel.Package{pkg},
+		Routes: laravel.Routes{API: func(route *routing.Router, _ *config.Config) {
+			route.Post("/check", func(r *web.Request) *web.Response {
+				var query struct {
+					Page string `json:"page"`
+				}
+				if err := r.QueryInto(&query); err != nil {
+					return web.Fail(err)
+				}
+				if _, err := r.Validate[KeyedForm](); err != nil {
+					return web.Fail(err)
+				}
+				return web.Text("ok")
+			})
+		}},
+	})
+	key := issueKey(t, app.Context(), "")
+	answer := rec.AnswerFor(t, key)
+	query := url.Values{
+		"page":        {"1"},
+		"captcha":     {strings.Repeat(" ", 257) + answer},
+		"captcha_key": {" " + key},
+	}
+	app.PostJSON("/api/check?"+query.Encode(), map[string]string{"captcha": answer, "captcha_key": key}).AssertOK()
+}
+
 type challengeRow struct {
 	Code    string `json:"code"`
 	Key     string `json:"verification_key"`
@@ -251,6 +385,11 @@ type nestedChallengeForm struct {
 }
 
 func TestNestedCaptchaFieldsAreNotFlashed(t *testing.T) {
+	t.Run("after rule evaluation", testNestedCaptchaFieldsAreNotFlashed)
+	t.Run("when rule is skipped", testNestedCaptchaFieldsAreNotFlashedWhenRuleIsSkipped)
+}
+
+func testNestedCaptchaFieldsAreNotFlashed(t *testing.T) {
 	pkg := newTestCaptcha(func(c *captcha.Config) {
 		c.SingleProcess = true
 		c.KeyField = "verification_key"
@@ -283,6 +422,62 @@ func TestNestedCaptchaFieldsAreNotFlashed(t *testing.T) {
 		AssertSessionMissingInput("rows.0.verification_key").
 		AssertSessionMissingInput("rows.1.code").
 		AssertSessionMissingInput("rows.1.verification_key")
+}
+
+type skippedCaptchaRow struct {
+	Code    string `json:"code"`
+	Key     string `json:"verification_key"`
+	Message string `json:"message"`
+}
+
+func (row *skippedCaptchaRow) Rules() validation.Rules {
+	return validation.For(row,
+		rule.Field(&row.Code, rule.Bail, rule.Min(100), captcha.Keyed()),
+	)
+}
+
+func testNestedCaptchaFieldsAreNotFlashedWhenRuleIsSkipped(t *testing.T) {
+	pkg := newTestCaptcha(func(c *captcha.Config) {
+		c.SingleProcess = true
+		c.Field, c.KeyField = "code", "verification_key"
+	})
+	type input struct {
+		Code    string              `json:"code"`
+		Key     string              `json:"verification_key"`
+		Contact skippedCaptchaRow   `json:"contact"`
+		Rows    []skippedCaptchaRow `json:"rows"`
+	}
+	app := laraveltest.New(t, laravel.Options{
+		Packages: []laravel.Package{pkg},
+		Routes: laravel.Routes{Web: func(route *routing.Router, _ *config.Config) {
+			route.Get("/", func(r *web.Request) *web.Response { return web.Text("form") })
+			route.Post("/nested", func(r *web.Request) *web.Response {
+				if _, err := r.Validate[input](); err != nil {
+					return web.Fail(err)
+				}
+				return web.Text("ok")
+			})
+		}},
+	})
+	data := url.Values{
+		"code":                      {"root-secret"},
+		"verification_key":          {"root-key"},
+		"contact[code]":             {"bail-secret"},
+		"contact[verification_key]": {"bail-key"},
+		"contact[message]":          {"contact message"},
+		"rows[0][code][part]":       {"binding-secret"},
+		"rows[0][verification_key]": {"binding-key"},
+		"rows[0][message]":          {"row message"},
+	}
+	res := app.From("/").Post("/nested", data).AssertRedirect("/").
+		AssertInvalidMessage("contact.code", "The contact.code field must be at least 100 characters.").
+		AssertInvalid("rows.0.code").
+		AssertSessionHasInput("contact.message", "contact message").
+		AssertSessionHasInput("rows.0.message", "row message")
+	for _, prefix := range []string{"", "contact.", "rows.0."} {
+		res.AssertSessionMissingInput(prefix + "code")
+		res.AssertSessionMissingInput(prefix + "verification_key")
+	}
 }
 
 func TestCookieSessionRecoversMarkerLostToOverlappingRequest(t *testing.T) {
@@ -396,22 +591,42 @@ func (f rendererFunc) Render(ctx context.Context, name string, p captcha.Profile
 }
 
 func TestCustomRendererRejectsInvalidJPEG(t *testing.T) {
-	pkg := captcha.New(func(c *captcha.Config) {
-		c.SingleProcess = true
-		c.Fonts = []string{"missing-font.ttf"}
-		c.Renderer = rendererFunc(func(ctx context.Context, name string, p captcha.Profile, text []string) ([]byte, error) {
-			if _, ok := ctx.Deadline(); !ok || name != "mini" || p.Length != 3 || len(text) != 3 {
-				t.Errorf("renderer received the wrong context or profile %q", name)
+	for _, name := range []string{"wrong format", "incomplete header", "wrong width", "wrong height"} {
+		t.Run(name, func(t *testing.T) {
+			pkg := captcha.New(func(c *captcha.Config) {
+				c.SingleProcess = true
+				c.Fonts = []string{"missing-font.ttf"}
+				c.Renderer = rendererFunc(func(ctx context.Context, profile string, p captcha.Profile, text []string) ([]byte, error) {
+					if _, ok := ctx.Deadline(); !ok || profile != "mini" || p.Length != 3 || len(text) != 3 {
+						t.Errorf("renderer received the wrong context or profile %q", profile)
+					}
+					switch name {
+					case "wrong format":
+						return []byte("not JPEG"), nil
+					case "incomplete header":
+						return []byte{0xff, 0xd8}, nil
+					case "wrong width":
+						p.Width++
+					case "wrong height":
+						p.Height++
+					}
+					return blankJPEG(p)
+				})
+			})
+			app := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{pkg}})
+			ctx, cancel := context.WithTimeout(app.Context(), time.Second)
+			defer cancel()
+			if ch, err := captcha.Issue(ctx, "mini"); err == nil || !strings.Contains(err.Error(), "JPEG") || ch.Key != "" {
+				t.Fatalf("invalid JPEG returned key %q, err %v", ch.Key, err)
 			}
-			return []byte("not JPEG"), nil
 		})
-	})
-	app := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{pkg}})
-	ctx, cancel := context.WithTimeout(app.Context(), time.Second)
-	defer cancel()
-	if ch, err := captcha.Issue(ctx, "mini"); err == nil || !strings.Contains(err.Error(), "JPEG") || ch.Key != "" {
-		t.Fatalf("invalid JPEG returned key %q, err %v", ch.Key, err)
 	}
+}
+
+func blankJPEG(p captcha.Profile) ([]byte, error) {
+	var buf bytes.Buffer
+	err := jpeg.Encode(&buf, image.NewGray(image.Rect(0, 0, p.Width, p.Height)), nil)
+	return buf.Bytes(), err
 }
 
 func TestConfigReturnsDeepCopyOfRegistrationSnapshot(t *testing.T) {
@@ -428,7 +643,7 @@ func TestConfigReturnsDeepCopyOfRegistrationSnapshot(t *testing.T) {
 		c.Profiles["default"] = p
 		c.Renderer = rendererFunc(func(_ context.Context, _ string, p captcha.Profile, _ []string) ([]byte, error) {
 			p.Characters[0] = "changed"
-			return []byte{0xff, 0xd8}, nil
+			return blankJPEG(p)
 		})
 	})
 	app := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{pkg}})

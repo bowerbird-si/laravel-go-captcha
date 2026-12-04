@@ -76,10 +76,10 @@ type blockingRenderer struct {
 	release chan struct{}
 }
 
-func (b blockingRenderer) Render(context.Context, string, captcha.Profile, []string) ([]byte, error) {
+func (b blockingRenderer) Render(_ context.Context, _ string, p captcha.Profile, _ []string) ([]byte, error) {
 	close(b.started)
 	<-b.release
-	return []byte{0xff, 0xd8, 0xff, 0xd9}, nil
+	return blankJPEG(p)
 }
 
 func TestImageRoutesReturn503WhenRenderingIsSaturated(t *testing.T) {

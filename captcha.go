@@ -129,7 +129,10 @@ func (c *Captcha) Register(app *laravel.Registrar) error {
 	app.Services(c)
 	app.ViewFuncs(c.viewFuncs)
 	app.Assets("captcha", refreshAssets)
-	app.Errors(web.Errors{DontFlash: []string{cfg.Field, cfg.KeyField}})
+	app.Errors(web.Errors{DontFlash: []string{
+		cfg.Field, "*." + cfg.Field, "*.*." + cfg.Field,
+		cfg.KeyField, "*." + cfg.KeyField, "*.*." + cfg.KeyField,
+	}})
 	app.Middleware(func(m *laravel.Middleware) {
 		m.Global.Prepend(web.MiddlewareFunc(captureCaptchaInput))
 		m.Web.Append(web.MiddlewareFunc(scrubCaptchaInput))
@@ -197,7 +200,7 @@ func (c *Captcha) checkBackend(ctx context.Context, s cache.Store) error {
 	case *redis.CacheStore:
 	case *cache.DatabaseStore:
 		if config.From(ctx).App.Env == config.Production {
-			return checkSQLiteCache(ctx)
+			return checkSQLiteCache(ctx, c.cfg.TrustStore)
 		}
 	default:
 		if !c.cfg.TrustStore {
@@ -208,7 +211,7 @@ func (c *Captcha) checkBackend(ctx context.Context, s cache.Store) error {
 	return nil
 }
 
-func checkSQLiteCache(ctx context.Context) error {
+func checkSQLiteCache(ctx context.Context, trustStore bool) error {
 	appDB := db.From(ctx)
 	cacheDB := appDB
 	if name := config.From(ctx).Cache.Connection; name != "" {
@@ -226,15 +229,23 @@ func checkSQLiteCache(ctx context.Context) error {
 	if cacheFile == "" {
 		return errors.New("captcha: in production, a SQLite cache needs a database file; in-memory and temporary databases are process-local")
 	}
-	if appDB.Dialect() != db.SQLite {
-		return nil
+	if appDB.Dialect() == db.SQLite {
+		appFile, err := sqliteMainFile(ctx, appDB)
+		if err != nil {
+			return err
+		}
+		same, err := sameFile(cacheFile, appFile)
+		if err != nil {
+			return fmt.Errorf("captcha: verifying SQLite database file identity: %w", err)
+		}
+		if same {
+			return errors.New("captcha: in production, a SQLite cache must use a different file from the application's default database: set DB_CACHE_CONNECTION or use redis")
+		}
 	}
-	appFile, err := sqliteMainFile(ctx, appDB)
-	if err != nil {
-		return err
-	}
-	if sameFile(cacheFile, appFile) {
-		return errors.New("captcha: in production, a SQLite cache must use a different file from the application's default database: set DB_CACHE_CONNECTION or use redis")
+	// The configured connection can differ from an injected store's actual
+	// connection, which DatabaseStore doesn't expose (laravel/go-framework#436).
+	if !trustStore {
+		return errors.New("captcha: in production, a database cache configured with SQLite needs Config.TrustStore to confirm the resolved store uses a separate database file")
 	}
 	return nil
 }
@@ -256,13 +267,16 @@ func sqliteMainFile(ctx context.Context, conn *db.DB) (string, error) {
 	return "", errors.New("captcha: SQLite reported no main database")
 }
 
-func sameFile(a, b string) bool {
-	if a == b {
-		return true
+func sameFile(a, b string) (bool, error) {
+	first, err := os.Stat(a)
+	if err != nil {
+		return false, err
 	}
-	first, errA := os.Stat(a)
-	second, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(first, second)
+	second, err := os.Stat(b)
+	if err != nil {
+		return false, err
+	}
+	return os.SameFile(first, second), nil
 }
 
 // appKeys returns the application keys, newest first.
@@ -537,7 +551,7 @@ func (c *Captcha) CheckSession(r *web.Request, value string, opts ...CheckOption
 func (c *Captcha) checkSession(r *web.Request, name, value string) (Verdict, error) {
 	marker, _ := r.Session().Value[map[string]string](sessionMarker)
 	// A concurrent request can persist an older cookie that has no marker.
-	// The store still has the current record for this session and profile.
+	// Bind the fallback to the first record read for this session and profile.
 	id := marker[name]
 	result, err := c.check(r, sessionKey(r.Session().ID(), name), challenge.Expect{Mode: challenge.Session, Profile: name, ID: id}, value)
 	v := Verdict{Kind: Kind(result.Kind), Remaining: result.Remaining}
