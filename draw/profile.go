@@ -28,6 +28,9 @@ type Profile struct {
 	FontColors []string
 	// Fonts and Backgrounds replace PHP's enumerated fonts and backgrounds.
 	Fonts, Backgrounds []string
+	// Entries lists the text entries this profile can draw, as in PHP's
+	// characters array. If supplied, New checks that each entry has a font.
+	Entries []string
 }
 
 // Validate checks the supported bounds of PHP's drawing settings.

@@ -1,12 +1,10 @@
 package captcha
 
 import (
-	"cmp"
 	"context"
 	"crypto/sha256"
 	"fmt"
 	"html/template"
-	"net/url"
 	"regexp"
 	"slices"
 	"sort"
@@ -22,9 +20,13 @@ import (
 )
 
 // Src is PHP's captcha_src. It returns an absolute URL for a session image
-// with an eight-character cache buster. An empty profile means "default".
+// with an eight-character cache buster. An empty or invalid profile name
+// uses "/captcha/default".
 func Src(ctx context.Context, profile string) string {
-	return urls.To(ctx, "/captcha/"+url.PathEscape(cmp.Or(profile, "default"))) + "?" + str.Random(8)
+	if !validProfileName(profile) {
+		profile = "default"
+	}
+	return urls.To(ctx, "/captcha/"+profile) + "?" + str.Random(8)
 }
 
 // Attr is a name and value from PHP's captcha_img attributes array.
@@ -33,8 +35,9 @@ type Attr struct {
 }
 
 // Img is PHP's captcha_img. It renders a session image with escaped
-// attributes in caller order. It reserves src, drops event handlers and
-// invalid names, and supplies alt="captcha" if the caller omits alt.
+// attributes in caller order. It accepts alt, class, id, title, width,
+// height, loading, decoding, role and aria-* attributes. If the caller
+// omits alt, it supplies alt="captcha".
 func Img(ctx context.Context, profile string, attrs ...Attr) template.HTML {
 	var out strings.Builder
 	writeImage(&out, Src(ctx, profile), attrs)
@@ -65,9 +68,16 @@ func writeImage(out *strings.Builder, src string, attrs []Attr) {
 	writeAttr(out, "src", src)
 	hasAlt := false
 	for _, attr := range attrs {
-		name := strings.ToLower(attr.Name)
-		if name == "src" || strings.HasPrefix(name, "on") || !attrName.MatchString(attr.Name) {
+		if !attrName.MatchString(attr.Name) {
 			continue
+		}
+		name := strings.ToLower(attr.Name)
+		switch name {
+		case "alt", "class", "id", "title", "width", "height", "loading", "decoding", "role":
+		default:
+			if len(name) == len("aria-") || !strings.HasPrefix(name, "aria-") {
+				continue
+			}
 		}
 		writeAttr(out, attr.Name, attr.Value)
 		hasAlt = hasAlt || name == "alt"

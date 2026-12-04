@@ -45,8 +45,10 @@ func (c *Captcha) viewFuncs(ctx context.Context) template.FuncMap {
 func (c *Captcha) captchaField(ch Challenge) template.HTML {
 	var out strings.Builder
 	profile := url.PathEscape(cmp.Or(ch.Profile, "default"))
-	writeImage(&out, ch.DataURI(), []Attr{{Name: "data-captcha-url", Value: "/captcha/api/" + profile}})
-	out.WriteString(`<input type="hidden"`)
+	out.WriteString("<img")
+	writeAttr(&out, "src", ch.DataURI())
+	writeAttr(&out, "data-captcha-url", "/captcha/api/"+profile)
+	out.WriteString(` alt="captcha"><input type="hidden"`)
 	writeAttr(&out, "name", c.cfg.KeyField)
 	writeAttr(&out, "value", ch.Key)
 	out.WriteByte('>')

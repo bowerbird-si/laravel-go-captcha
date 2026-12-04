@@ -6,6 +6,7 @@ import (
 	"image/color"
 	"math"
 	"math/rand/v2"
+	"unicode"
 
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/sfnt"
@@ -18,7 +19,11 @@ func (s style) drawText(img *image.RGBA, text []string, random *rand.Rand) error
 	var glyphs sfnt.Buffer
 	var raster vector.Rasterizer
 	for i, entry := range text {
-		f := s.fonts[random.IntN(len(s.fonts))]
+		fonts := s.entryFonts[entry]
+		if fonts == nil {
+			fonts = s.fonts
+		}
+		f := fonts[random.IntN(len(fonts))]
 		size := s.Height - random.IntN(11)
 		var ink color.NRGBA
 		if len(s.palette) > 0 {
@@ -34,6 +39,27 @@ func (s style) drawText(img *image.RGBA, text []string, random *rand.Rand) error
 	}
 
 	return nil
+}
+
+// Fonts are picked per entry, so a candidate must support all its runes.
+func fontsForEntry(fonts []*sfnt.Font, entry string) []*sfnt.Font {
+	var buf sfnt.Buffer
+	var matching []*sfnt.Font
+nextFont:
+	for _, f := range fonts {
+		for _, ch := range entry {
+			index, err := f.GlyphIndex(&buf, ch)
+			if err != nil || index == 0 {
+				continue nextFont
+			}
+			outline, err := f.LoadGlyph(&buf, index, fixed.I(16), nil)
+			if err != nil || (len(outline) == 0 && !unicode.IsSpace(ch)) {
+				continue nextFont
+			}
+		}
+		matching = append(matching, f)
+	}
+	return matching
 }
 
 func drawGlyph(img *image.RGBA, raster *vector.Rasterizer, f *sfnt.Font, buf *sfnt.Buffer, entry string, size, left, top int, angle float64, ink color.NRGBA) error {
