@@ -1,0 +1,31 @@
+# The PHP parity contract for this port. Format: the kit's parity/README.md.
+# Validate with `scripts/kit parity validate`; the README's parity table is generated from it.
+schema = 1
+
+[upstream]
+package = "mews/captcha"
+version = "3.5.1"
+commit = "7154a930e88bdb7b02630b14105c5b7b3ecc7fb4"     # the full commit SHA of that release
+license = "MIT"
+url = "https://github.com/mewebstudio/captcha"
+
+[fixtures]
+# The fixtures come from their owner, another port of the same package. `scripts/kit parity sync`
+# copies them into `path` and copies the owner's count here; the owner's ability ids are shared.
+count = 44
+source = "github.com/bowerbird-si/laravel-rust-captcha@f28c4b81a0798d7555911cd7be8d772287727460:conformance/fixtures"
+path = "testdata/conformance"
+
+[parity]
+level = "partial"
+verified = 2026-12-04
+
+# One row per upstream ability, all `planned` at first. Mark at least one row core = true.
+# A covered ability names specific tests or cases, for example:
+# tests = ["tests/limit.rs::multibyte_ellipsis", "conformance/cases/str.json#limit-multibyte"]
+# See the php-parity skill.
+[[ability]]
+id = "example"
+upstream = "Replace with the first ability of mews/captcha"
+status = "planned"
+core = true

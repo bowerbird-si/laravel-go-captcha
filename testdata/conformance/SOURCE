@@ -1,3 +1,2 @@
-Copied unchanged from bowerbird-si/laravel-rust-captcha, conformance/fixtures,
-commit 5981b76 (main). Regenerate there, then copy
-the folder here again; never edit these files in this repository.
+Copied unchanged from https://github.com/bowerbird-si/laravel-rust-captcha at f28c4b81a0798d7555911cd7be8d772287727460, path conformance/fixtures.
+Written by `scripts/kit parity sync`; never edit these files.
