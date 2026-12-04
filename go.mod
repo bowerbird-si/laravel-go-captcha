@@ -2,6 +2,8 @@ module github.com/bowerbird-si/laravel-go-captcha
 
 go 1.27
 
+toolchain go1.27.4
+
 require (
 	go.laravel.com v0.2.0
 	golang.org/x/image v0.48.0

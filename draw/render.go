@@ -68,10 +68,10 @@ func prepare(p Profile, loader *assetLoader) (style, error) {
 		s.palette = append(s.palette, c)
 	}
 	if s.fonts, err = loader.fontSet(p.Fonts); err != nil {
-		return s, fmt.Errorf("Fonts: %w", err)
+		return s, fmt.Errorf("fonts: %w", err)
 	}
 	if s.backgrounds, err = loader.backgroundSet(p.Backgrounds, image.Pt(p.Width, p.Height)); err != nil {
-		return s, fmt.Errorf("Backgrounds: %w", err)
+		return s, fmt.Errorf("backgrounds: %w", err)
 	}
 
 	return s, nil

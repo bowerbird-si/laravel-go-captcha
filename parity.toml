@@ -17,7 +17,7 @@ source = "github.com/bowerbird-si/laravel-rust-captcha@f28c4b81a0798d7555911cd7b
 path = "testdata/conformance"
 
 [parity]
-level = "partial"
+level = "full"
 verified = 2026-12-04
 
 [[ability]]
@@ -43,7 +43,9 @@ tests = [
 [[ability]]
 id = "captcha.config.characters.string"
 upstream = "Global characters string"
-status = "planned"
+status = "diverged"
+reason = "A string alphabet is split into Unicode characters, so multibyte alphabets work; PHP split it into bytes."
+tests = ["phpconfig_test.go::TestParsePHPConfigOverrides"]
 
 [[ability]]
 id = "captcha.config.fonts_directory"
@@ -313,7 +315,9 @@ tests = ["draw/assets_test.go::TestAssetCache"]
 [[ability]]
 id = "captcha.config.profile_directories"
 upstream = "Profile fontsDirectory and bgsDirectory have no effect"
-status = "planned"
+status = "diverged"
+reason = "A profile's fontsDirectory or bgsDirectory is rejected at startup with a hint to use a fonts or backgrounds list, because PHP silently ignored it."
+tests = ["phpconfig_test.go::TestParsePHPConfigErrors"]
 
 [[ability]]
 id = "captcha.config.publish"
@@ -607,7 +611,8 @@ tests = [
 [[ability]]
 id = "captcha.helper.image"
 upstream = "captcha(config) and Captcha::create(config)"
-status = "planned"
+status = "covered"
+tests = ["helpers_test.go::TestImageHelperIssuesSessionChallenge", "helpers_test.go::TestIssuanceThrottle", "example_test.go::ExampleIssue"]
 core = true
 
 [[ability]]
@@ -636,13 +641,16 @@ tests = ["drawing_app_test.go::TestImageRoutesReturn503WhenRenderingIsSaturated"
 [[ability]]
 id = "captcha.helper.src"
 upstream = "captcha_src and Captcha::src"
-status = "planned"
+status = "covered"
+tests = ["example_test.go::ExampleSrc", "helpers_test.go::TestCaptchaViewFunctions", "cases_test.go::TestPHPHelpers"]
 core = true
 
 [[ability]]
 id = "captcha.helper.img"
 upstream = "captcha_img and Captcha::img return unescaped attributes"
-status = "planned"
+status = "diverged"
+reason = "Attribute values are escaped, event-handler and malformed attribute names are dropped and src is reserved, because PHP's unescaped attributes allowed script injection."
+tests = ["helpers_test.go::TestImgAttributeFilteringAndOrder", "cases_test.go::TestPHPHelpers"]
 
 [[ability]]
 id = "captcha.helper.check"

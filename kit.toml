@@ -3,7 +3,7 @@
 
 [kit]
 version = "0.1.0"
-commit = "f9400cc5ca8527334e74f05989bfd0312c2be48d"
+commit = "aeef49a8d819cf5d9b1d8c792cb2aa115fab748c"
 
 [package]
 name = "laravel-go-captcha"
@@ -30,5 +30,4 @@ CAPTCHA_TEST_POSTGRES_URL = "{postgres_url}"
 CAPTCHA_TEST_REDIS_URL = "{redis_url}"
 
 [ci.skip]
-staticcheck = "staticcheck v0.8.2 can't analyse Go 1.27 code yet (generic methods); re-enable when a release supports it."
-govulncheck = "govulncheck v1.10.0 can't analyse Go 1.27 code yet (generic methods); re-enable when a release supports it."
+# step = "Why this step doesn't apply, in a sentence."

@@ -41,7 +41,7 @@ Follows [mews/captcha](https://github.com/mewebstudio/captcha) 3.5.1 (commit `71
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| partial | 87 | 50 | 32 | 5 | 44 | 2026-12-04 |
+| full | 87 | 52 | 35 | 0 | 44 | 2026-12-04 |
 
 Every ability is listed in [`parity.toml`](parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
@@ -85,7 +85,7 @@ See the [guide](docs/index.md): [getting started](docs/getting-started.md),
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-63 tests · 44 PHP fixtures · 2 fuzz targets (counted by `kit readme`)
+76 tests · 44 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Credits

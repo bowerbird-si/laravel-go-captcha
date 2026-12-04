@@ -64,14 +64,14 @@ func newLoader(s Assets) (*assetLoader, error) {
 	}
 	var err error
 	if l.defaultFonts, err = l.fontSet(s.Fonts); err != nil {
-		return nil, fmt.Errorf("Fonts: %w", err)
+		return nil, fmt.Errorf("fonts: %w", err)
 	}
 	if l.defaultBackgrounds, err = l.backgroundFiles(s.Backgrounds); err != nil {
-		return nil, fmt.Errorf("Backgrounds: %w", err)
+		return nil, fmt.Errorf("backgrounds: %w", err)
 	}
 	for _, name := range l.defaultBackgrounds {
 		if _, err := l.loadBackground(name); err != nil {
-			return nil, fmt.Errorf("Backgrounds: %q: %w", name, err)
+			return nil, fmt.Errorf("backgrounds: %q: %w", name, err)
 		}
 	}
 
