@@ -2,8 +2,8 @@
 # `kit upgrade` updates [kit]; the rest is yours. Reference: the kit's README.
 
 [kit]
-version = "0.1.7"
-commit = "afb750d77d6df54b64517f344c24f9fb1448b5f4"
+version = "0.1.8"
+commit = "f511c069afdf3e765eaa38113a3fc894869b9dc9"
 
 [package]
 name = "laravel-go-captcha"
@@ -18,7 +18,7 @@ trust_line = false              # true only once two separate production project
 used_in_bowerbird = false       # true only when Bowerbird runs it
 
 [readme]
-parity_badge = false            # ports: true once the docs site lists the package
+listed = false                  # true once the package's listing on oss.bowerbird.si is approved; the site lists only packages with true
 scorecard_badge = false         # true once an OpenSSF Scorecard report is published
 
 [ci]
