@@ -20,12 +20,731 @@ path = "testdata/conformance"
 level = "partial"
 verified = 2026-12-04
 
-# One row per upstream ability, all `planned` at first. Mark at least one row core = true.
-# A covered ability names specific tests or cases, for example:
-# tests = ["tests/limit.rs::multibyte_ellipsis", "conformance/cases/str.json#limit-multibyte"]
-# See the php-parity skill.
 [[ability]]
-id = "example"
-upstream = "Replace with the first ability of mews/captcha"
+id = "captcha.config.disable"
+upstream = "disable and CAPTCHA_DISABLE"
+status = "covered"
+core = true
+tests = [
+  "testdata/conformance/cases/disable.json#disable_routes_missing",
+  "flow_test.go::TestDisable",
+]
+
+[[ability]]
+id = "captcha.config.characters.array"
+upstream = "Global characters array"
+status = "covered"
+tests = [
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+  "answer_test.go::TestAnswersMatchPHP",
+  "config_test.go::TestAlphabetLimits",
+]
+
+[[ability]]
+id = "captcha.config.characters.string"
+upstream = "Global characters string"
+status = "planned"
+
+[[ability]]
+id = "captcha.config.fonts_directory"
+upstream = "fontsDirectory"
+status = "covered"
+tests = ["draw/assets_test.go::TestAssetCache"]
+
+[[ability]]
+id = "captcha.config.bgs_directory"
+upstream = "bgsDirectory"
+status = "covered"
+tests = ["draw/assets_test.go::TestAssetCache"]
+
+[[ability]]
+id = "captcha.config.driver"
+upstream = "captcha.driver (GD or Imagick)"
+status = "diverged"
+reason = "Use an in-process Go renderer in place of PHP's GD or Imagick driver selection."
+tests = ["draw/golden_test.go::TestGoldenProfiles/default"]
+
+[[ability]]
+id = "captcha.config.profiles"
+upstream = "Five shipped named profiles"
+status = "covered"
+tests = ["conformance_test.go::TestShippedProfilesMatchPHP"]
+
+[[ability]]
+id = "captcha.config.profile_replace"
+upstream = "Application profiles replace shipped profiles in full"
+status = "covered"
+tests = [
+  "security_test.go::TestAnswersAndVerifiersStayOffTheWire",
+  "security_test.go::TestDefaultFailureLimitOnUnlimitedMath",
+]
+
+[[ability]]
+id = "captcha.config.profile_defaults"
+upstream = "Class defaults for missing profile keys"
+status = "covered"
+tests = ["conformance_test.go::TestShippedProfilesMatchPHP"]
+
+[[ability]]
+id = "captcha.config.profile_unknown"
+upstream = "Class defaults for an unknown profile"
+status = "diverged"
+reason = "Return HTTP 404 to expose misspelled profiles and avoid probing arbitrary settings."
+tests = ["testdata/conformance/cases/profiles.json#unknown_profile_class_defaults"]
+
+[[ability]]
+id = "captcha.config.length"
+upstream = "length"
+status = "covered"
+tests = [
+  "answer_test.go::TestAnswersMatchPHP",
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+]
+
+[[ability]]
+id = "captcha.config.length_zero"
+upstream = "length = 0 makes the route fail"
+status = "diverged"
+reason = "Reject out-of-range lengths at startup so configuration failures surface before requests."
+tests = [
+  "testdata/conformance/cases/profiles.json#length_zero_errors",
+  "config_test.go::TestProfileLimits/Length",
+]
+
+[[ability]]
+id = "captcha.config.width"
+upstream = "width"
+status = "covered"
+tests = [
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+  "draw/golden_test.go::TestGoldenProfiles/default",
+  "draw/golden_test.go::TestGoldenProfiles/mini",
+]
+
+[[ability]]
+id = "captcha.config.height"
+upstream = "height"
+status = "covered"
+tests = [
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+  "draw/golden_test.go::TestGoldenProfiles/default",
+  "draw/golden_test.go::TestGoldenProfiles/mini",
+]
+
+[[ability]]
+id = "captcha.config.quality"
+upstream = "quality is ignored (JPEG quality is always 75)"
+status = "diverged"
+reason = "Honor the documented quality setting."
+tests = ["draw/golden_test.go::TestQualityAffectsJPEG"]
+
+[[ability]]
+id = "captcha.config.math"
+upstream = "math"
+status = "covered"
+tests = [
+  "answer_test.go::TestAnswersMatchPHP/mathy",
+  "answer_test.go::TestAnswersMatchPHP/math",
+]
+
+[[ability]]
+id = "captcha.config.expire"
+upstream = "expire in seconds"
+status = "covered"
+tests = [
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+  "security_test.go::TestCheckAtDeadline",
+]
+
+[[ability]]
+id = "captcha.config.encrypt"
+upstream = "encrypt"
+status = "diverged"
+reason = "The port issues opaque identifiers and keeps verifiers on the server, so there is no verifier encryption setting."
+tests = [
+  "testdata/conformance/cases/api.json#api_key_plain_bcrypt",
+  "testdata/conformance/cases/api.json#api_key_encrypted",
+]
+
+[[ability]]
+id = "captcha.config.sensitive"
+upstream = "sensitive"
+status = "covered"
+tests = [
+  "testdata/conformance/cases/session.json#case_sensitive_flipped",
+  "testdata/conformance/cases/session.json#case_sensitive_exact",
+]
+
+[[ability]]
+id = "captcha.config.lines"
+upstream = "lines"
+status = "covered"
+tests = [
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+  "draw/golden_test.go::TestGoldenProfiles/flat",
+]
+
+[[ability]]
+id = "captcha.config.line_width"
+upstream = "lineWidth"
+status = "covered"
+tests = [
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+  "draw/golden_test.go::TestGoldenProfiles/default",
+]
+
+[[ability]]
+id = "captcha.config.line_color"
+upstream = "lineColor"
+status = "covered"
+tests = [
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+  "draw/golden_test.go::TestGoldenProfiles/default",
+]
+
+[[ability]]
+id = "captcha.config.angle"
+upstream = "angle"
+status = "covered"
+tests = [
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+  "draw/golden_test.go::TestGoldenProfiles/inverse",
+]
+
+[[ability]]
+id = "captcha.config.bg_image"
+upstream = "bgImage"
+status = "covered"
+tests = [
+  "draw/golden_test.go::TestGoldenProfiles/default",
+  "draw/golden_test.go::TestFillAndInvert",
+]
+
+[[ability]]
+id = "captcha.config.bg_color"
+upstream = "bgColor"
+status = "covered"
+tests = ["draw/golden_test.go::TestFillAndInvert"]
+
+[[ability]]
+id = "captcha.draw.contrast"
+upstream = "contrast"
+status = "covered"
+tests = [
+  "draw/filter_test.go::TestFiltersMatchGD/contrast/-5",
+  "draw/golden_test.go::TestGoldenProfiles/inverse",
+]
+
+[[ability]]
+id = "captcha.draw.sharpen"
+upstream = "sharpen"
+status = "covered"
+tests = [
+  "draw/filter_test.go::TestFiltersMatchGD/sharpen/10",
+  "draw/golden_test.go::TestGoldenProfiles/inverse",
+]
+
+[[ability]]
+id = "captcha.draw.blur"
+upstream = "blur"
+status = "covered"
+tests = [
+  "draw/filter_test.go::TestFiltersMatchGD/blur/2",
+  "draw/golden_test.go::TestGoldenProfiles/inverse",
+]
+
+[[ability]]
+id = "captcha.draw.invert"
+upstream = "invert"
+status = "covered"
+tests = ["draw/golden_test.go::TestFillAndInvert"]
+
+[[ability]]
+id = "captcha.config.font_colors"
+upstream = "fontColors"
+status = "covered"
+tests = [
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+  "draw/golden_test.go::TestGoldenProfiles/flat",
+]
+
+[[ability]]
+id = "captcha.config.text_left_padding"
+upstream = "textLeftPadding"
+status = "covered"
+tests = [
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+  "testdata/conformance/cases/profiles.json#math_length_5_overflows",
+]
+
+[[ability]]
+id = "captcha.config.margin_top"
+upstream = "marginTop"
+status = "covered"
+tests = [
+  "conformance_test.go::TestShippedProfilesMatchPHP",
+  "draw/golden_test.go::TestGoldenProfiles/default",
+]
+
+[[ability]]
+id = "captcha.config.profile_characters"
+upstream = "Profile characters"
+status = "covered"
+tests = [
+  "answer_test.go::TestProfileAlphabetKeepsMultiRuneEntries",
+  "testdata/conformance/cases/session.json#check_value_zero",
+]
+
+[[ability]]
+id = "captcha.config.profile_fonts"
+upstream = "Profile fonts"
+status = "covered"
+tests = [
+  "testdata/conformance/cases/profiles.json#profile_fonts_list",
+  "draw/assets_test.go::TestAssetCache",
+]
+
+[[ability]]
+id = "captcha.config.profile_backgrounds"
+upstream = "Profile backgrounds"
+status = "covered"
+tests = ["draw/assets_test.go::TestAssetCache"]
+
+[[ability]]
+id = "captcha.config.profile_directories"
+upstream = "Profile fontsDirectory and bgsDirectory have no effect"
+status = "planned"
+
+[[ability]]
+id = "captcha.config.publish"
+upstream = "vendor:publish configuration"
+status = "diverged"
+reason = "Configure the package through Go options and the environment in place of publishing a PHP configuration file."
+tests = [
+  "security_test.go::TestAnswersAndVerifiersStayOffTheWire",
+  "security_test.go::TestDefaultFailureLimitOnUnlimitedMath",
+  "testdata/conformance/cases/disable.json#disable_routes_missing",
+]
+
+[[ability]]
+id = "captcha.config.store"
+upstream = "PHP cache-store selection"
+status = "diverged"
+reason = "Require a single authoritative store and reject failover to preserve single-use checks. A production SQLite cache needs a separate connection and file."
+tests = [
+  "flow_test.go::TestStoreChecks",
+  "store_test.go::TestSQLiteCheckInsideTransactionFailsClosed",
+]
+
+[[ability]]
+id = "captcha.config.limits"
+upstream = "Blur up to 100 and no comparable profile limits"
+status = "diverged"
+reason = "Reject out-of-range settings at startup to bound CPU and memory per image."
+tests = [
+  "config_test.go::TestProfileLimits",
+  "config_test.go::TestAlphabetLimits",
+  "draw/assets_test.go::TestOversizedBackgroundRejectedBeforeDecode",
+]
+
+[[ability]]
+id = "captcha.route.image"
+upstream = "GET captcha/{config?}"
+status = "covered"
+core = true
+tests = ["flow_test.go::TestContactFormFlow"]
+
+[[ability]]
+id = "captcha.route.api"
+upstream = "GET captcha/api/{config?} returns a bcrypt-based key"
+status = "diverged"
+reason = "Use an opaque challenge identifier to prevent offline guessing from the response."
+tests = [
+  "testdata/conformance/cases/api.json#api_key_plain_bcrypt",
+  "testdata/conformance/cases/api.json#api_key_encrypted",
+  "flow_test.go::TestKeyedFlow",
+]
+
+[[ability]]
+id = "captcha.route.web"
+upstream = "web middleware on both routes"
+status = "diverged"
+reason = "Keep the keyed route outside session middleware so keyed clients need no session."
+tests = ["security_test.go::TestAnswersAndVerifiersStayOffTheWire"]
+
+[[ability]]
+id = "captcha.route.cache_control"
+upstream = "Cache-Control: no-cache, private"
+status = "diverged"
+reason = "Send no-store so browsers and intermediaries do not retain challenge images."
+tests = [
+  "flow_test.go::TestContactFormFlow",
+  "flow_test.go::TestKeyedFlow",
+]
+
+[[ability]]
+id = "captcha.route.disabled"
+upstream = "Routes absent when disable is enabled"
+status = "covered"
+tests = ["testdata/conformance/cases/disable.json#disable_routes_missing"]
+
+[[ability]]
+id = "captcha.route.lumen"
+upstream = "Lumen routes"
+status = "diverged"
+reason = "Laravel for Go registers routes with its own router and has no Lumen integration."
+
+[[ability]]
+id = "captcha.route.output_buffer"
+upstream = "ob_clean before sending the image"
+status = "diverged"
+reason = "Go writes the JPEG through a web response and has no PHP output buffer to clear."
+tests = ["flow_test.go::TestContactFormFlow"]
+
+[[ability]]
+id = "captcha.route.throttle"
+upstream = "Issuance without throttling"
+status = "diverged"
+reason = "Limit issuance per client to bound rendering work."
+tests = ["flow_test.go::TestIssuanceLimit"]
+
+[[ability]]
+id = "captcha.route.head"
+upstream = "HEAD on the image route issues a challenge"
+status = "diverged"
+reason = "Do not issue for HEAD, so a probe leaves the challenge visible to the user valid."
+tests = [
+  "testdata/conformance/cases/session.json#head_issues",
+  "flow_test.go::TestUnknownProfileAndHead",
+]
+
+[[ability]]
+id = "captcha.generate.random"
+upstream = "rand selects answers"
+status = "diverged"
+reason = "Use unbiased OS randomness for challenges."
+tests = ["answer_test.go::TestAnswersMatchPHP"]
+
+[[ability]]
+id = "captcha.generate.lowercase"
+upstream = "Lowercase unless sensitive"
+status = "covered"
+tests = [
+  "answer_test.go::TestAnswersMatchPHP/default",
+  "answer_test.go::TestAnswersMatchPHP/inverse",
+]
+
+[[ability]]
+id = "captcha.generate.verifier"
+upstream = "bcrypt with optional encryption"
+status = "diverged"
+reason = "Use a server-side HMAC verifier to limit CPU per image and keep the verifier private."
+tests = [
+  "internal/challenge/conformance_test.go::TestSharedVerifierVectors",
+  "security_test.go::TestAnswersAndVerifiersStayOffTheWire",
+]
+
+[[ability]]
+id = "captcha.generate.session"
+upstream = "Session holds captcha sensitive, key and encrypt"
+status = "diverged"
+reason = "Use the store as the authority for each session and profile, with only a challenge marker in the session."
+tests = ["security_test.go::TestAnswersAndVerifiersStayOffTheWire"]
+
+[[ability]]
+id = "captcha.generate.ttl"
+upstream = "Cache entry expires after expire seconds"
+status = "covered"
+tests = [
+  "testdata/conformance/cases/session.json#valid_at_59s",
+  "testdata/conformance/cases/session.json#at_exact_deadline",
+  "testdata/conformance/cases/session.json#expired_after_61s",
+  "testdata/conformance/cases/api.json#api_expired",
+]
+
+[[ability]]
+id = "captcha.generate.no_deadline"
+upstream = "The upstream fork ignores session expiry"
+status = "diverged"
+reason = "Allow no verification deadline while bounding storage with retention. The same policy applies to both modes."
+tests = [
+  "testdata/conformance/cases/fork_retry.json#fork_no_deadline",
+  "testdata/conformance/cases/fork_retry.json#fork_api_still_expires",
+]
+
+[[ability]]
+id = "captcha.check.no_session"
+upstream = "Check fails when captcha session data is absent"
+status = "covered"
+tests = ["testdata/conformance/cases/session.json#no_session"]
+
+[[ability]]
+id = "captcha.check.expired_session"
+upstream = "Missing cache entry clears the session"
+status = "covered"
+tests = ["testdata/conformance/cases/session.json#expired_after_61s"]
+
+[[ability]]
+id = "captcha.check.wrong"
+upstream = "A wrong answer consumes the default single attempt"
+status = "covered"
+core = true
+tests = ["testdata/conformance/cases/session.json#wrong_then_correct"]
+
+[[ability]]
+id = "captcha.check.consume"
+upstream = "Success pulls the challenge from cache"
+status = "diverged"
+reason = "Atomically count comparisons and allow only the caller that removes the live record to pass."
+tests = [
+  "internal/challenge/challenge_test.go::TestConcurrentCorrectSubmissionsPassOnce",
+  "store_test.go::TestTwoInstancesPassOnceSQLite",
+]
+
+[[ability]]
+id = "captcha.check.latest"
+upstream = "Only the newest image counts across the session"
+status = "diverged"
+reason = "Use one current challenge per session and profile so forms for different profiles are independent."
+tests = [
+  "testdata/conformance/cases/session.json#older_image_answer",
+  "testdata/conformance/cases/session.json#latest_image_answer",
+  "security_test.go::TestAnswersAndVerifiersStayOffTheWire",
+]
+
+[[ability]]
+id = "captcha.check.form_after_api"
+upstream = "Issuing via the API overwrites the form challenge"
+status = "diverged"
+reason = "Keep keyed issuance independent so it cannot replace a form challenge."
+tests = ["testdata/conformance/cases/session.json#api_issue_replaces_form_challenge"]
+
+[[ability]]
+id = "captcha.check.profile"
+upstream = "A challenge can pass a rule for another profile"
+status = "diverged"
+reason = "Bind the challenge to its profile so a weaker profile cannot satisfy a stricter form."
+tests = [
+  "testdata/conformance/cases/session.json#other_profile_passes",
+  "testdata/conformance/cases/api.json#api_check_other_profile",
+  "security_test.go::TestKeyedBindingDoesNotConsume",
+]
+
+[[ability]]
+id = "captcha.check.whitespace"
+upstream = "Surrounding spaces cause a wrong answer"
+status = "diverged"
+reason = "Trim surrounding ASCII whitespace, matching normal Laravel form input handling."
+tests = [
+  "testdata/conformance/cases/session.json#padded_answer",
+  "internal/challenge/challenge_test.go::TestNormalize",
+]
+
+[[ability]]
+id = "captcha.check.api"
+upstream = "Keyed challenge verification, including cache pull and consumption"
+status = "covered"
+core = true
+tests = [
+  "testdata/conformance/cases/api.json#api_correct_once",
+  "testdata/conformance/cases/api.json#api_wrong_then_correct",
+  "testdata/conformance/cases/api.json#api_expired",
+]
+
+[[ability]]
+id = "captcha.draw.canvas"
+upstream = "Canvas, resized background, and drawing on the background image"
+status = "covered"
+tests = [
+  "draw/assets_test.go::TestAssetCache",
+  "draw/golden_test.go::TestGoldenProfiles/default",
+  "draw/golden_test.go::TestFillAndInvert",
+]
+
+[[ability]]
+id = "captcha.draw.glyphs"
+upstream = "Random font, size, colour and angle per glyph"
+status = "covered"
+tests = [
+  "draw/golden_test.go::TestGoldenProfiles/default",
+  "draw/golden_test.go::TestGoldenProfiles/flat",
+]
+
+[[ability]]
+id = "captcha.draw.spacing"
+upstream = "Text spacing divides by length"
+status = "diverged"
+reason = "Divide by the drawn text length when it differs so math expressions fit the canvas."
+tests = ["testdata/conformance/cases/profiles.json#math_length_5_overflows"]
+
+[[ability]]
+id = "captcha.draw.lines"
+upstream = "Draw lines + 1 lines, including off-canvas starts"
+status = "covered"
+tests = [
+  "draw/golden_test.go::TestGoldenProfiles/default",
+  "draw/golden_test.go::TestGoldenProfiles/flat",
+]
+
+[[ability]]
+id = "captcha.draw.order"
+upstream = "Filter and draw order"
+status = "covered"
+tests = [
+  "draw/golden_test.go::TestGoldenProfiles/inverse",
+  "draw/golden_test.go::TestFillAndInvert",
+]
+
+[[ability]]
+id = "captcha.draw.jpeg"
+upstream = "JPEG rendering and API data URI"
+status = "covered"
+tests = [
+  "draw/golden_test.go::TestGoldenProfiles/default",
+  "flow_test.go::TestKeyedFlow",
+]
+
+[[ability]]
+id = "captcha.helper.image"
+upstream = "captcha(config) and Captcha::create(config)"
 status = "planned"
 core = true
+
+[[ability]]
+id = "captcha.helper.issue"
+upstream = "Captcha::create(config, true) returns the API array"
+status = "covered"
+tests = [
+  "testdata/conformance/cases/profiles.json#facade_profile_leak",
+  "store_test.go::TestTwoInstancesPassOnceSQLite",
+]
+
+[[ability]]
+id = "captcha.facade.profile_state"
+upstream = "Captcha::configure can leak previous profile settings"
+status = "diverged"
+reason = "Resolve each profile fresh to prevent settings leaking between calls."
+tests = ["testdata/conformance/cases/profiles.json#facade_profile_leak"]
+
+[[ability]]
+id = "captcha.facade.renderer"
+upstream = "Prebound ImageManager"
+status = "diverged"
+reason = "Use a Renderer interface so callers can supply a renderer without depending on PHP drivers."
+tests = ["drawing_app_test.go::TestImageRoutesReturn503WhenRenderingIsSaturated"]
+
+[[ability]]
+id = "captcha.helper.src"
+upstream = "captcha_src and Captcha::src"
+status = "planned"
+core = true
+
+[[ability]]
+id = "captcha.helper.img"
+upstream = "captcha_img and Captcha::img return unescaped attributes"
+status = "planned"
+
+[[ability]]
+id = "captcha.helper.check"
+upstream = "captcha_check and Captcha::check"
+status = "covered"
+core = true
+tests = [
+  "testdata/conformance/cases/session.json#correct_once",
+  "testdata/conformance/cases/session.json#check_value_zero",
+]
+
+[[ability]]
+id = "captcha.helper.api_check"
+upstream = "captcha_api_check helper and Captcha::check_api facade method"
+status = "covered"
+core = true
+tests = ["testdata/conformance/cases/api.json#api_correct_once"]
+
+[[ability]]
+id = "captcha.facade.alias"
+upstream = "Captcha facade alias"
+status = "diverged"
+reason = "Resolve the application-scoped service through captcha.From and package functions in place of PHP's facade alias."
+tests = [
+  "security_test.go::TestCheckAtDeadline",
+  "testdata/conformance/cases/session.json#correct_once",
+]
+
+[[ability]]
+id = "captcha.rule.captcha"
+upstream = "captcha validation rule"
+status = "covered"
+core = true
+tests = [
+  "testdata/conformance/cases/rules.json#rule_correct",
+  "testdata/conformance/cases/rules.json#rule_wrong",
+]
+
+[[ability]]
+id = "captcha.rule.implicit"
+upstream = "Blank or absent answers pass the captcha rule without required"
+status = "diverged"
+reason = "The rule is implicit, so a blank or missing answer fails even without required."
+tests = [
+  "testdata/conformance/cases/rules.json#rule_empty_string",
+  "testdata/conformance/cases/rules.json#rule_field_missing",
+]
+
+[[ability]]
+id = "captcha.rule.captcha_api"
+upstream = "captcha_api:{key},{config} validation rule"
+status = "covered"
+tests = ["testdata/conformance/cases/api.json#api_rule"]
+
+[[ability]]
+id = "captcha.rule.captcha_api_default"
+upstream = "captcha_api:{key} uses the default profile"
+status = "covered"
+tests = ["testdata/conformance/cases/api.json#api_rule_default_profile"]
+
+[[ability]]
+id = "captcha.rule.disabled"
+upstream = "Rules pass when disable is enabled"
+status = "covered"
+tests = [
+  "testdata/conformance/cases/disable.json#disable_rule_wrong",
+  "testdata/conformance/cases/disable.json#disable_rule_missing",
+  "testdata/conformance/cases/disable.json#disable_api_rule_wrong",
+]
+
+[[ability]]
+id = "captcha.rule.zero"
+upstream = "captcha rejects the string 0 while captcha_check accepts it"
+status = "diverged"
+reason = "Treat 0 as a valid answer in both paths and consume its challenge on success."
+tests = [
+  "testdata/conformance/cases/rules.json#rule_value_zero",
+  "testdata/conformance/cases/session.json#check_value_zero",
+]
+
+[[ability]]
+id = "captcha.rule.message"
+upstream = "Absent translations expose validation.captcha"
+status = "diverged"
+reason = "Provide The :attribute is incorrect. by default, with a per-rule override."
+tests = [
+  "security_test.go::TestDefaultFailureLimitOnUnlimitedMath",
+  "flow_test.go::TestContactFormFlow",
+]
+
+[[ability]]
+id = "captcha.provider.discovery"
+upstream = "Laravel automatic package discovery"
+status = "diverged"
+reason = "Register the package explicitly in laravel.Options.Packages because Laravel for Go has no PHP package auto-discovery."
+tests = [
+  "flow_test.go::TestContactFormFlow",
+  "flow_test.go::TestKeyedFlow",
+]
+
+[[ability]]
+id = "captcha.assets.bundled"
+upstream = "Bundled fonts and backgrounds"
+status = "covered"
+tests = ["draw/golden_test.go::TestGoldenProfiles/default"]
