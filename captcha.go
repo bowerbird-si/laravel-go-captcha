@@ -285,8 +285,12 @@ func (c *Captcha) withStore(ctx context.Context, run func(s challenge.Store, sct
 		return err
 	}
 	defer cancel()
+	err = run(s, sctx, keys)
+	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
+		return fmt.Errorf("captcha: the challenge store didn't answer within 2 seconds; on SQLite, check the captcha before db.Transaction, or give the cache its own connection: %w", err)
+	}
 
-	return run(s, sctx, keys)
+	return err
 }
 
 func keyedKey(id string) string { return "captcha:k:" + id }
