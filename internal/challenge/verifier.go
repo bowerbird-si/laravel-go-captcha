@@ -9,6 +9,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"strings"
+	"unicode/utf8"
 )
 
 // MaxAnswerBytes is the longest answer that can be correct. Longer answers
@@ -45,12 +46,12 @@ func subkey(appKey []byte) []byte {
 }
 
 // Normalize prepares a submitted or generated answer for [Verifier]. It
-// reports false when the answer is too long to be correct. It trims ASCII
-// whitespace and, unless sensitive, lowercases with Unicode's full lowercase
+// reports false for an overlong answer or invalid UTF-8. It trims ASCII
+// whitespace and, unless sensitive, uses Unicode's full lowercase
 // mapping without context, which differs from Go's simple mapping only for
 // U+0130 (İ), whose full lowercase is "i̇".
 func Normalize(answer string, sensitive bool) (string, bool) {
-	if len(answer) > MaxAnswerBytes {
+	if len(answer) > MaxAnswerBytes || !utf8.ValidString(answer) {
 		return "", false
 	}
 	answer = strings.Trim(answer, " \t\n\f\r")

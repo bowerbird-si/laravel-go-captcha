@@ -34,6 +34,7 @@ type Captcha struct {
 	renderer  Renderer
 	storeOnce sync.Once
 	storeErr  error
+	rateOnce  sync.Once
 
 	// record, when set by captchatest, receives every issued answer.
 	record func(key, answer string)
@@ -90,6 +91,7 @@ func (c *Captcha) Register(app *laravel.Registrar) error {
 	c.cfg = cfg
 	c.storeOnce = sync.Once{}
 	c.storeErr = nil
+	c.rateOnce = sync.Once{}
 	if c.renderer == nil {
 		c.renderer = plainRenderer{}
 	}
@@ -97,6 +99,13 @@ func (c *Captcha) Register(app *laravel.Registrar) error {
 	app.Services(c)
 	app.Errors(web.Errors{DontFlash: []string{cfg.Field, cfg.KeyField}})
 	if !cfg.Disable {
+		if cfg.Failures > 0 {
+			// The validator receives the underlying context, not the web
+			// request itself. Keep the framework's trusted client IP there.
+			app.Middleware(func(m *laravel.Middleware) {
+				m.Global.Append(web.MiddlewareFunc(captureClient))
+			})
+		}
 		c.routes(app)
 	}
 
@@ -307,20 +316,40 @@ func sessionKey(sessionID, profile string) string {
 // challenge id: a generation marker, never the verifier.
 const sessionMarker = "captcha"
 
+type clientKey struct{}
+
+func captureClient(r *web.Request, next web.Next) *web.Response {
+	return next(r.WithContext(context.WithValue(r.Context(), clientKey{}, r.IP())))
+}
+
 // client names the requester for the limits: the IP address when ctx is a
 // request, else one shared bucket.
 func client(ctx context.Context) string {
 	if r, ok := ctx.(*web.Request); ok {
 		return r.IP()
 	}
+	if ip, ok := ctx.Value(clientKey{}).(string); ok {
+		return ip
+	}
 
 	return "global"
+}
+
+func (c *Captcha) warnLocalRateStore(ctx context.Context) {
+	c.rateOnce.Do(func() {
+		if config.From(ctx).App.Env == config.Production {
+			if _, local := cache.From(ctx).Store().(*cache.MemoryStore); local {
+				slog.WarnContext(ctx, "captcha: rate limits use a process-local cache; set CACHE_STORE to a shared store if the application runs multiple processes")
+			}
+		}
+	})
 }
 
 func (c *Captcha) limitIssue(ctx context.Context) error {
 	if c.cfg.Throttle == 0 {
 		return nil
 	}
+	c.warnLocalRateStore(ctx)
 	_, err := rate.Attempt(ctx, "captcha:issue:"+client(ctx), rate.PerMinute(c.cfg.Throttle))
 
 	return err
@@ -407,6 +436,7 @@ func (c *Captcha) CheckKeyed(ctx context.Context, key, value, profile string) (V
 func (c *Captcha) check(ctx context.Context, key string, want challenge.Expect, value string) (Verdict, error) {
 	failures := "captcha:fail:" + want.Profile + ":" + client(ctx)
 	if c.cfg.Failures > 0 {
+		c.warnLocalRateStore(ctx)
 		if _, err := rate.Check(ctx, failures, rate.PerMinute(c.cfg.Failures)); err != nil {
 			var tooMany *rate.TooManyAttemptsError
 			if errors.As(err, &tooMany) {

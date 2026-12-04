@@ -30,8 +30,17 @@ jobs:
           --health-interval 2s
           --health-timeout 5s
           --health-retries 20
+      redis:
+        image: redis:7
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 20
     env:
       CAPTCHA_TEST_POSTGRES_URL: postgres://captcha:captcha@localhost:5432/laravel_go_captcha_test?sslmode=disable
+      CAPTCHA_TEST_REDIS_URL: redis://localhost:6379
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0

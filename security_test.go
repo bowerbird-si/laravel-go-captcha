@@ -1,0 +1,455 @@
+package captcha_test
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/cache"
+	"go.laravel.com/config"
+	"go.laravel.com/laraveltest"
+	"go.laravel.com/routing"
+	"go.laravel.com/web"
+	"go.laravel.com/webtest"
+
+	captcha "github.com/bowerbird-si/laravel-go-captcha"
+	"github.com/bowerbird-si/laravel-go-captcha/captchatest"
+	"github.com/bowerbird-si/laravel-go-captcha/internal/challenge"
+)
+
+func issueKey(t *testing.T, ctx context.Context, profile string) string {
+	t.Helper()
+	ch, err := captcha.Issue(ctx, profile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ch.Key
+}
+
+func assertKeyCheck(t *testing.T, ctx context.Context, key, answer, profile string, want challenge.Kind) {
+	t.Helper()
+	v, err := captcha.From(ctx).CheckKeyed(ctx, key, answer, profile)
+	if err != nil || v.Kind != want {
+		t.Fatalf("check = %+v, %v; want %v", v, err, want)
+	}
+}
+
+type interruptedStore struct {
+	cache.Store
+	cancelOnRead context.CancelFunc
+	loseSwaps    bool
+	swaps        int
+}
+
+func (s *interruptedStore) Get(ctx context.Context, key string) ([]byte, error) {
+	raw, err := s.Store.Get(ctx, key)
+	if s.cancelOnRead != nil {
+		s.cancelOnRead()
+		s.cancelOnRead = nil
+	}
+	return raw, err
+}
+
+func (s *interruptedStore) CompareAndSwap(ctx context.Context, key string, old, value []byte, ttl time.Duration) (bool, error) {
+	s.swaps++
+	if s.loseSwaps {
+		return false, nil
+	}
+	return s.Store.CompareAndSwap(ctx, key, old, value, ttl)
+}
+
+func TestInterruptedCheckFailsClosed(t *testing.T) {
+	for _, want := range []error{context.Canceled, challenge.ErrContended} {
+		t.Run(want.Error(), func(t *testing.T) {
+			store := &interruptedStore{Store: cache.NewMemoryStore()}
+			pkg := captcha.New(func(c *captcha.Config) {
+				c.Throttle, c.Failures = 0, 0
+				c.SingleProcess = true
+			})
+			rec := captchatest.Record(pkg)
+			var key, answer string
+			client := laraveltest.New(t, laravel.Options{
+				Cache:    store,
+				Packages: []laravel.Package{pkg},
+				Routes: laravel.Routes{Bare: func(route *routing.Router, _ *config.Config) {
+					route.Post("/check", func(r *web.Request) *web.Response {
+						ok, err := captcha.CheckKey(r, key, answer, "default")
+						if ok || !errors.Is(err, want) {
+							t.Errorf("interrupted check = %v, %v; want false, %v", ok, err, want)
+						}
+						if ok {
+							return web.Text("passed")
+						}
+						return web.Abort(http.StatusServiceUnavailable)
+					})
+				}},
+			})
+			key = issueKey(t, client.Context(), "default")
+			answer = rec.AnswerFor(t, key)
+			store.swaps = 0
+
+			request := client
+			wantSwaps := challenge.MaxSwaps
+			if want == context.Canceled {
+				wantSwaps = 0
+				request = client.WithContext(func(ctx context.Context) context.Context {
+					ctx, cancel := context.WithCancel(ctx)
+					store.cancelOnRead = cancel
+					t.Cleanup(cancel)
+					return ctx
+				})
+			} else {
+				store.loseSwaps = true
+			}
+			request.Post("/check", nil).AssertStatus(http.StatusServiceUnavailable)
+			if store.swaps != wantSwaps {
+				t.Fatalf("swap calls = %d, want %d", store.swaps, wantSwaps)
+			}
+			store.loseSwaps = false
+			assertKeyCheck(t, client.Context(), key, answer, "default", challenge.Passed)
+			assertKeyCheck(t, client.Context(), key, answer, "default", challenge.Missing)
+		})
+	}
+}
+
+func TestCheckAtDeadline(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		offset time.Duration
+		want   challenge.Kind
+	}{
+		{"one_millisecond_before", -time.Millisecond, challenge.Passed},
+		{"at_exact_deadline", 0, challenge.Expired},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client, rec := newApp(t)
+			client.FreezeSecond()
+			ctx := client.Context()
+			key := issueKey(t, ctx, "default")
+			deadline := captcha.From(ctx).Config().Profiles["default"].Expire
+
+			// Keep the cached record around past the deadline to exercise the
+			// check's deadline even when a backend retains an expired record.
+			raw := cachedRecord[json.RawMessage](t, ctx, "captcha:k:"+key)
+			if err := cache.From(ctx).Put(ctx, "captcha:k:"+key, raw, deadline+time.Minute); err != nil {
+				t.Fatal(err)
+			}
+			client.Travel(deadline + tc.offset)
+			assertKeyCheck(t, ctx, key, rec.AnswerFor(t, key), "default", tc.want)
+		})
+	}
+}
+
+func TestKeyedBindingDoesNotConsume(t *testing.T) {
+	client, rec := newApp(t)
+	ctx := client.Context()
+	key := issueKey(t, ctx, "mini")
+	answer := rec.AnswerFor(t, key)
+	assertKeyCheck(t, ctx, key, answer, "default", challenge.ProfileMismatch)
+
+	slot := "captcha:k:" + key
+	ch := cachedRecord[challenge.Record](t, ctx, slot)
+	if ch.State != challenge.StateOpen || ch.Used != 0 {
+		t.Fatal("profile mismatch changed the challenge")
+	}
+	ch.Mode = challenge.Session
+	if err := cache.From(ctx).Put(ctx, slot, ch, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	// Deliberately place the session record where keyed lookup will find
+	// it. Separate key namespaces would otherwise hide a missing mode check.
+	assertKeyCheck(t, ctx, key, answer, "mini", challenge.Missing)
+	got := cachedRecord[challenge.Record](t, ctx, slot)
+	if got.State != challenge.StateOpen || got.Used != 0 {
+		t.Fatalf("mismatched check changed the record to %v after %d attempts", got.State, got.Used)
+	}
+	ch.Mode = challenge.Keyed
+	if err := cache.From(ctx).Put(ctx, slot, ch, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	assertKeyCheck(t, ctx, key, answer, "mini", challenge.Passed)
+}
+
+func cachedRecord[T any](t *testing.T, ctx context.Context, key string) T {
+	t.Helper()
+	value, ok, err := cache.From(ctx).Get[T](ctx, key)
+	if !ok || err != nil {
+		t.Fatalf("cache lookup for %q: found = %v, err = %v", key, ok, err)
+	}
+	return value
+}
+
+func TestKeyedTabsAndReplay(t *testing.T) {
+	client, rec := newApp(t)
+	type submission struct {
+		key, answer string
+	}
+	var forms [2]submission
+	for i := range forms {
+		key := responseKey(t, client.GetJSON("/captcha/api").AssertOK())
+		forms[i] = submission{key, rec.AnswerFor(t, key)}
+	}
+
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	for _, form := range forms {
+		wg.Go(func() {
+			<-start
+			submitKeyed(client, form.key, form.answer).AssertOK()
+			submitKeyed(client, form.key, form.answer).AssertUnprocessable()
+		})
+	}
+	close(start)
+	wg.Wait()
+}
+
+func submitKeyed(client *laraveltest.Client, key, answer string) *webtest.Response {
+	return client.PostJSON("/api/keyed", map[string]string{"captcha_key": key, "captcha": answer})
+}
+
+func securityKeyedRoutes(route *routing.Router, _ *config.Config) {
+	route.Post("/keyed", func(r *web.Request) *web.Response {
+		if _, err := r.Validate[KeyedForm](); err != nil {
+			return web.Fail(err)
+		}
+		return web.Text("ok")
+	})
+}
+
+func responseKey(t *testing.T, res *webtest.Response) string {
+	t.Helper()
+	var body struct{ Key string }
+	if err := json.Unmarshal([]byte(res.Body), &body); err != nil {
+		t.Fatal(err)
+	}
+	if !challenge.ValidID(body.Key) {
+		t.Fatal("API response lacks an opaque challenge ID")
+	}
+	return body.Key
+}
+
+func TestAnswersAndVerifiersStayOffTheWire(t *testing.T) {
+	// Equal, long answers make ID independence deterministic and avoid
+	// accidental substrings in binary images or randomized headers.
+	const part = "Q7mX"
+	answer := strings.Repeat(part, 5)
+	pkg := captcha.New(func(c *captcha.Config) {
+		c.SingleProcess = true
+		p := captcha.Defaults()
+		p.Characters = []string{part}
+		p.Sensitive = true
+		c.Profiles["contact"], c.Profiles["default"] = p, p
+	})
+	answers := captchatest.Record(pkg)
+	client := laraveltest.New(t, laravel.Options{
+		Packages: []laravel.Package{pkg},
+		Routes: laravel.Routes{
+			API: securityKeyedRoutes,
+			Web: func(route *routing.Router, _ *config.Config) {
+				route.Get("/contact", func(r *web.Request) *web.Response { return web.Text("form") })
+				route.Post("/contact", func(r *web.Request) *web.Response {
+					if _, err := r.Validate[ContactForm](); err != nil {
+						return web.Fail(err)
+					}
+					return web.Text("sent")
+				})
+			},
+		},
+	})
+
+	image := client.Get("/captcha/contact").AssertOK()
+	if answers.Answer(t, "contact") != answer {
+		t.Fatal("session profile did not issue the expected test answer")
+	}
+	sess := image.Request.Session()
+	marker, ok := sess.Value[map[string]string]("captcha")
+	if !ok || !challenge.ValidID(marker["contact"]) {
+		t.Fatal("session lacks the contact generation marker")
+	}
+	sum := sha256.Sum256([]byte(sess.ID()))
+	rec := cachedRecord[challenge.Record](t, client.Context(), "captcha:s:"+hex.EncodeToString(sum[:16])+":contact")
+	scanResponse(t, image, answer, rec.Verifier)
+
+	// A correct answer submitted alongside invalid form data must never
+	// appear in flashed input, including within the stored session.
+	rejected := client.From("/contact").Post("/contact", form("", answer)).
+		AssertRedirect("/contact").AssertInvalid("message").AssertValid("captcha")
+	scanResponse(t, rejected, answer, rec.Verifier)
+
+	var first string
+	for range 2 {
+		res := client.GetJSON("/captcha/api").AssertOK().AssertCookieMissing("laravel_session")
+		key := responseKey(t, res)
+		if answers.AnswerFor(t, key) != answer {
+			t.Fatal("keyed profile did not issue the expected test answer")
+		}
+		if key == first || strings.Contains(key, answer) {
+			t.Fatal("issues with equal answers must have distinct IDs that exclude the answer")
+		}
+		first = key
+		rec := cachedRecord[challenge.Record](t, client.Context(), "captcha:k:"+key)
+		scanResponse(t, res, answer, rec.Verifier)
+		var body struct{ Img string }
+		if err := json.Unmarshal([]byte(res.Body), &body); err != nil {
+			t.Fatal(err)
+		}
+		encoded, ok := strings.CutPrefix(body.Img, "data:image/jpeg;base64,")
+		if !ok {
+			t.Fatal("keyed response lacks a JPEG data URI")
+		}
+		jpeg, err := base64.StdEncoding.DecodeString(encoded)
+		if err != nil {
+			t.Fatal(err)
+		}
+		assertNoCaptchaMaterial(t, "decoded API image", string(jpeg), answer, rec.Verifier)
+		if res.Request.HasSession() {
+			t.Error("keyed image route accessed a session")
+		}
+		scanResponse(t, submitKeyed(client, key, answer).AssertOK(), answer, rec.Verifier)
+		scanResponse(t, submitKeyed(client, key, answer).AssertUnprocessable(), answer, rec.Verifier)
+	}
+}
+
+func scanResponse(t *testing.T, res *webtest.Response, answer string, verifier []byte) {
+	t.Helper()
+	if len(verifier) != 32 {
+		t.Fatal("expected a stored SHA-256 verifier")
+	}
+	scan := func(where, value string) {
+		assertNoCaptchaMaterial(t, where, value, answer, verifier)
+	}
+
+	for _, hop := range append(append([]*webtest.Response(nil), res.Redirects...), res) {
+		scan("body", hop.Body)
+		for name, values := range hop.Header {
+			scan("header name", name)
+			for _, value := range values {
+				scan(name, value)
+			}
+		}
+		for _, cookie := range (&http.Response{Header: hop.Header}).Cookies() {
+			scan("cookie name", cookie.Name)
+			scan("cookie value", cookie.Value)
+		}
+		if hop.Request != nil && hop.Request.HasSession() {
+			data, err := json.Marshal(hop.Request.Session().All())
+			if err != nil {
+				t.Fatal(err)
+			}
+			scan("session", string(data))
+		}
+	}
+}
+
+func assertNoCaptchaMaterial(t *testing.T, where, value, answer string, verifier []byte) {
+	t.Helper()
+	secrets := []string{answer, base64.StdEncoding.EncodeToString([]byte(answer)),
+		string(verifier), hex.EncodeToString(verifier),
+		base64.StdEncoding.EncodeToString(verifier), base64.RawStdEncoding.EncodeToString(verifier),
+		base64.URLEncoding.EncodeToString(verifier), base64.RawURLEncoding.EncodeToString(verifier)}
+	for _, secret := range secrets {
+		if strings.Contains(value, secret) {
+			t.Errorf("response leaked captcha material in %s", where)
+		}
+	}
+}
+
+func TestDefaultFailureLimitOnUnlimitedMath(t *testing.T) {
+	pkg := captcha.New(func(c *captcha.Config) {
+		c.SingleProcess = true
+		p := captcha.Defaults()
+		p.Math, p.Attempts, p.Expire = true, captcha.Unlimited, 2*time.Minute
+		c.Profiles["default"] = p
+	})
+	rec := captchatest.Record(pkg)
+	client := laraveltest.New(t, laravel.Options{
+		Packages: []laravel.Package{pkg},
+		Routes:   laravel.Routes{API: securityKeyedRoutes},
+	}).FreezeSecond()
+	key := issueKey(t, client.Context(), "default")
+	answer := rec.AnswerFor(t, key)
+
+	// Choose a search order where the answer is last, so this test always
+	// exercises the limit rather than depending on which sum was generated.
+	var guesses []string
+	for sum := 11; sum <= 39; sum++ {
+		if guess := fmt.Sprint(sum); guess != answer {
+			guesses = append(guesses, guess)
+		}
+	}
+	if len(guesses) != 28 {
+		t.Fatal("recorded answer is outside the math profile's 29 possible sums")
+	}
+	const limited = "Too many wrong answers. Please try again in a minute."
+	for i, guess := range append(guesses, answer) {
+		want := "The captcha is incorrect."
+		if i >= 10 {
+			want = limited
+		}
+		submitKeyed(client, key, guess).AssertUnprocessable().AssertInvalidMessage("captcha", want)
+	}
+
+	// A different client can still make a first guess without inheriting
+	// the attacker's bucket, even though both target the same challenge.
+	submitKeyed(client.WithIP("192.0.2.2"), key, guesses[0]).AssertUnprocessable().
+		AssertInvalidMessage("captcha", "The captcha is incorrect.")
+	client.Travel(time.Minute)
+	submitKeyed(client, key, answer).AssertOK()
+}
+
+func TestProductionWarnsAboutProcessLocalThrottles(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		env     config.Environment
+		store   cache.Store
+		enabled bool
+		want    bool
+	}{
+		{"production_memory", config.Production, cache.NewMemoryStore(), true, true},
+		{"testing_memory", config.Testing, cache.NewMemoryStore(), true, false},
+		{"production_disabled", config.Production, cache.NewMemoryStore(), false, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var log bytes.Buffer
+			old := slog.Default()
+			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
+			t.Cleanup(func() { slog.SetDefault(old) })
+
+			pkg := captcha.New(func(c *captcha.Config) {
+				c.SingleProcess = true
+				if !tc.enabled {
+					c.Throttle, c.Failures = 0, 0
+				}
+			})
+			client := laraveltest.New(t, laravel.Options{
+				Packages: []laravel.Package{pkg},
+				Cache:    tc.store,
+			}, laraveltest.Env(map[string]string{"APP_ENV": string(tc.env)}))
+
+			issueKey(t, client.Context(), "default")
+			issueKey(t, client.Context(), "default")
+			want := 0
+			if tc.want {
+				want = 1
+			}
+			if got := strings.Count(log.String(), "captcha: rate limits use a process-local cache"); got != want {
+				t.Fatalf("got %d process-local rate-limit warnings, want %d; log: %s", got, want, &log)
+			}
+			if tc.want && !strings.Contains(log.String(), "level=WARN") {
+				t.Fatal("expected a warning-level message")
+			}
+		})
+	}
+}

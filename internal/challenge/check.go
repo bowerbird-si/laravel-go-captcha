@@ -88,6 +88,9 @@ func Create(ctx context.Context, store Store, keyFor func(id string) string, app
 	}
 	normalized, ok := Normalize(in.Answer, in.Sensitive)
 	if !ok {
+		if len(in.Answer) <= MaxAnswerBytes {
+			return Record{}, errors.New("challenge: the answer contains invalid UTF-8")
+		}
 		return Record{}, fmt.Errorf("challenge: the answer is longer than %d bytes", MaxAnswerBytes)
 	}
 	r := Record{
@@ -131,6 +134,9 @@ func Check(ctx context.Context, store Store, key string, keys [][]byte, want Exp
 			if err := backOff(ctx, attempt); err != nil {
 				return Verdict{}, err
 			}
+		}
+		if err := ctx.Err(); err != nil {
+			return Verdict{}, err
 		}
 		raw, err := store.Get(ctx, key)
 		if err != nil {
@@ -183,8 +189,14 @@ func Check(ctx context.Context, store Store, key string, keys [][]byte, want Exp
 		if err != nil {
 			return Verdict{}, err
 		}
+		if err := ctx.Err(); err != nil {
+			return Verdict{}, err
+		}
 		swapped, err := store.CompareAndSwap(ctx, key, raw, encoded, ttl)
 		if err != nil {
+			return Verdict{}, err
+		}
+		if err := ctx.Err(); err != nil {
 			return Verdict{}, err
 		}
 		if swapped {

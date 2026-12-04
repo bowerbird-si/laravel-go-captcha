@@ -192,7 +192,9 @@ func TestKeyRotation(t *testing.T) {
 
 func TestConcurrentCorrectSubmissionsPassOnce(t *testing.T) {
 	s, now := memoryStore(), time.Now()
-	issue(t, s, "k", Issue{Mode: Keyed, Profile: "default", Answer: "abc", Max: 3, Lifetime: time.Minute}, now)
+	// Allow all wrong submissions to arrive first without exhausting the
+	// challenge. The scheduling of goroutines must not determine the result.
+	issue(t, s, "k", Issue{Mode: Keyed, Profile: "default", Answer: "abc", Max: Unlimited, Lifetime: time.Minute}, now)
 	var passed, other atomic.Int32
 	var wg sync.WaitGroup
 	for i := range 100 {
