@@ -1,0 +1,2 @@
+go test fuzz v1
+[]byte("{\"characters\":[\"A\",2,\"é\"],\"default\":{\"expire\":0,\"bgImage\":false,\"fonts\":[\"vendor/mews/captcha/assets/fonts/Roboto_regular.ttf\"]}}")

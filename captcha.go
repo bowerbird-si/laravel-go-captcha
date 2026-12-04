@@ -103,11 +103,13 @@ func (c *Captcha) Register(app *laravel.Registrar) error {
 	c.rateOnce = sync.Once{}
 
 	app.Services(c)
+	app.ViewFuncs(c.viewFuncs)
+	app.Assets("captcha", refreshAssets)
 	app.Errors(web.Errors{DontFlash: []string{cfg.Field, cfg.KeyField}})
 	if !cfg.Disable {
-		if cfg.Failures > 0 {
-			// The validator receives the underlying context, not the web
-			// request itself. Keep the framework's trusted client IP there.
+		if cfg.Failures > 0 || cfg.Throttle > 0 {
+			// Keep the trusted client IP in the underlying context for
+			// validators and callers that pass r.Context().
 			app.Middleware(func(m *laravel.Middleware) {
 				m.Global.Append(web.MiddlewareFunc(captureClient))
 			})
@@ -356,9 +358,7 @@ func (c *Captcha) limitIssue(ctx context.Context) error {
 		return nil
 	}
 	c.warnLocalRateStore(ctx)
-	_, err := rate.Attempt(ctx, "captcha:issue:"+client(ctx), rate.PerMinute(c.cfg.Throttle))
-
-	return err
+	return recordIssuance(ctx, c.cfg.Throttle)
 }
 
 // Verdict re-exports the outcome of a check for callers that want detail.

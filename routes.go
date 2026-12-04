@@ -32,7 +32,11 @@ func imageHeaders(res *web.Response) *web.Response {
 
 // imageRoute answers GET /captcha/{profile?} with a JPEG, like PHP.
 func (c *Captcha) imageRoute(r *web.Request) *web.Response {
-	name, p, ok := c.profile(r.PathValue("profile"))
+	return c.image(r, r.PathValue("profile"))
+}
+
+func (c *Captcha) image(r *web.Request, profile string) *web.Response {
+	name, p, ok := c.profile(profile)
 	if !ok {
 		return web.Abort(http.StatusNotFound)
 	}
@@ -40,7 +44,7 @@ func (c *Captcha) imageRoute(r *web.Request) *web.Response {
 		return imageHeaders(&web.Response{Status: http.StatusOK, Header: http.Header{}})
 	}
 	if !r.HasSession() {
-		return web.Fail(errors.New("captcha: the image route has no session: keep it in the web middleware group"))
+		return web.Fail(errors.New("captcha: the image request has no session: use the web middleware group"))
 	}
 	img, err := c.issueSession(r, name, p)
 	if err != nil {

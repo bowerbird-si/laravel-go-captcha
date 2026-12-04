@@ -4,11 +4,15 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
+	"html/template"
 	"image"
 	_ "image/jpeg"
+	"maps"
 	"net/http"
 	"path/filepath"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -102,6 +106,69 @@ func TestPHPCases(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+func TestPHPHelpers(t *testing.T) {
+	var fixture struct {
+		SrcPattern string `json:"src_pattern"`
+		Default    string `json:"src_default_profile"`
+		ImgAttrs   struct {
+			Attrs map[string]string `json:"attrs"`
+		} `json:"img_with_attributes"`
+	}
+	readFixture(t, "helpers.json", &fixture)
+	var diffs struct {
+		Differences []difference `json:"differences"`
+	}
+	readFixture(t, "differences.json", &diffs)
+	ports := map[string]json.RawMessage{}
+	for _, diff := range diffs.Differences {
+		if name, ok := strings.CutPrefix(diff.Fixture, "helpers.json#"); ok {
+			ports[name] = diff.Ports
+		}
+	}
+
+	const appURL = "http://localhost"
+	cfg := laraveltest.Config()
+	cfg.App.URL = appURL
+	client := laraveltest.New(t, laravel.Options{Config: cfg, Packages: []laravel.Package{newTestCaptcha()}},
+		laraveltest.Env(map[string]string{"CAPTCHA_SINGLE_PROCESS": "true"}))
+	ctx := client.Context()
+	for _, profile := range []string{"", "flat"} {
+		name := profile
+		if name == "" {
+			name = fixture.Default
+		}
+		pattern := strings.NewReplacer("{app_url}", regexp.QuoteMeta(appURL), "{profile}", regexp.QuoteMeta(name)).Replace(fixture.SrcPattern)
+		if got := captcha.Src(ctx, profile); !regexp.MustCompile(pattern).MatchString(got) {
+			t.Errorf("Src(%q) = %q, want %s", profile, got, pattern)
+		}
+	}
+
+	var attrs []captcha.Attr
+	for _, name := range slices.Sorted(maps.Keys(fixture.ImgAttrs.Attrs)) {
+		attrs = append(attrs, captcha.Attr{Name: name, Value: fixture.ImgAttrs.Attrs[name]})
+	}
+	random := regexp.MustCompile(`\?[A-Za-z0-9]{8}"`)
+	def := captcha.Img(ctx, "")
+	got := map[string]any{
+		"img_default":         random.ReplaceAllString(string(def), `?{random}"`),
+		"img_with_attributes": random.ReplaceAllString(string(captcha.Img(ctx, "flat", attrs...)), `?{random}"`),
+		"img_return_type":     fmt.Sprintf("%T", def),
+	}
+	if _, ok := any(def).(template.HTML); ok {
+		got["img_return_type"] = "safe_html"
+	}
+	for name, value := range got {
+		want, ok := ports[name]
+		if !ok {
+			t.Errorf("%s is missing from differences.json", name)
+			continue
+		}
+		if !sameJSON(t, value, want) {
+			t.Errorf("%s = %s, want %s", name, mustJSON(value), want)
 		}
 	}
 }
