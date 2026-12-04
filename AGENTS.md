@@ -3,7 +3,7 @@
 Self-hosted image captcha for Laravel for Go, based on mews/captcha: profiles, session and keyed modes,
 one-time challenges and validation rules. Community package, not affiliated with Laravel.
 
-This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/2c46fa4223b5a55d5695d8b41f61aa0ada41ef6c/STANDARDS.md)
+This package follows the bowerbird-si [package standards](https://github.com/bowerbird-si/package-kit/blob/9dc6772e8f4ad4ef38a87b71eb00625fc9b8b54d/STANDARDS.md)
 at the kit commit pinned in `kit.toml`. The skills in `.agents/skills/` teach the workflows; read the
 matching one before you start:
 

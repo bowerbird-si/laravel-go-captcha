@@ -2,20 +2,20 @@
 # `kit upgrade` updates [kit]; the rest is yours. Reference: the kit's README.
 
 [kit]
-version = "0.2.0"
-commit = "2c46fa4223b5a55d5695d8b41f61aa0ada41ef6c"
+version = "0.2.2"
+commit = "9dc6772e8f4ad4ef38a87b71eb00625fc9b8b54d"
 
 [package]
 name = "laravel-go-captcha"
 slug = "go-captcha"
 language = "go"
 kind = "port"
-status = "alpha"
+status = "alpha"                # pre-release until the first release, then alpha | beta | stable
 description = "Go port of mews/captcha: a self-hosted image captcha for Laravel for Go, with profiles, session and keyed modes, one-time challenges and validation rules. Community package, not affiliated with Laravel."
 laravel = true
 maintenance = "active"          # active | maintenance | unmaintained
 security_sensitive = true
-trust_line = false              # true only once two separate production projects run it
+trust_line = false              # the maintainers' decision; shows the trust line in the README
 used_in_bowerbird = false       # true only when Bowerbird runs it
 
 [readme]
