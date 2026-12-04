@@ -41,7 +41,7 @@ Follows [mews/captcha](https://github.com/mewebstudio/captcha) 3.5.1 (commit `71
 
 | Parity level | Abilities | Covered | Diverged | Planned | PHP fixtures | Last verified |
 | --- | --- | --- | --- | --- | --- | --- |
-| partial | 1 | 0 | 0 | 1 | 44 | 2026-12-04 |
+| partial | 87 | 50 | 32 | 5 | 44 | 2026-12-04 |
 
 Every ability is listed in [`parity.toml`](parity.toml), with the tests that cover it or the reason it differs.
 <!-- /kit:parity -->
