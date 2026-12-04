@@ -135,12 +135,18 @@ func TestIssuanceThrottle(t *testing.T) {
 
 func throttleApp(t *testing.T, limit string) *laraveltest.Client {
 	t.Helper()
-	env := map[string]string{"CAPTCHA_SINGLE_PROCESS": "true", "CAPTCHA_FAILURES": "0"}
+	// The package's named cache must enforce the limit even when the
+	// application's default cache discards writes.
+	cfg := laraveltest.Config()
+	cfg.Cache.Store = "discard"
+	env := map[string]string{
+		"CAPTCHA_SINGLE_PROCESS": "true", "CAPTCHA_FAILURES": "0", "CAPTCHA_STORE": "memory",
+	}
 	if limit != "" {
 		env["CAPTCHA_THROTTLE"] = limit
 	}
 	return laraveltest.New(t, laravel.Options{
-		Config:   laraveltest.Config(),
+		Config:   cfg,
 		Env:      config.NewEnv(env),
 		Packages: []laravel.Package{newTestCaptcha()},
 		Routes: laravel.Routes{Web: func(route *routing.Router, _ *config.Config) {

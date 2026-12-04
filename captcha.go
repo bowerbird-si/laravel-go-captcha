@@ -105,14 +105,14 @@ func (c *Captcha) Register(app *laravel.Registrar) error {
 	app.ViewFuncs(c.viewFuncs)
 	app.Assets("captcha", refreshAssets)
 	app.Errors(web.Errors{DontFlash: []string{cfg.Field, cfg.KeyField}})
+	if cfg.Throttle > 0 || (!cfg.Disable && cfg.Failures > 0) {
+		// Keep the trusted client IP in the underlying context for
+		// validators and callers that pass r.Context().
+		app.Middleware(func(m *laravel.Middleware) {
+			m.Global.Append(web.MiddlewareFunc(captureClient))
+		})
+	}
 	if !cfg.Disable {
-		if cfg.Failures > 0 || cfg.Throttle > 0 {
-			// Keep the trusted client IP in the underlying context for
-			// validators and callers that pass r.Context().
-			app.Middleware(func(m *laravel.Middleware) {
-				m.Global.Append(web.MiddlewareFunc(captureClient))
-			})
-		}
 		c.routes(app)
 	}
 
@@ -342,11 +342,11 @@ func client(ctx context.Context) string {
 	return "global"
 }
 
-func (c *Captcha) warnLocalRateStore(ctx context.Context) {
+func (c *Captcha) warnLocalRateStore(ctx context.Context, ch *cache.Cache) {
 	c.rateOnce.Do(func() {
 		if config.From(ctx).App.Env == config.Production {
-			if _, local := cache.From(ctx).Store().(*cache.MemoryStore); local {
-				slog.WarnContext(ctx, "captcha: rate limits use a process-local cache; set CACHE_STORE to a shared store if the application runs multiple processes")
+			if _, local := ch.Store().(*cache.MemoryStore); local {
+				slog.WarnContext(ctx, "captcha: rate limits use a process-local cache; set CAPTCHA_STORE to a shared store if the application runs multiple processes")
 			}
 		}
 	})
@@ -356,8 +356,12 @@ func (c *Captcha) limitIssue(ctx context.Context) error {
 	if c.cfg.Throttle == 0 {
 		return nil
 	}
-	c.warnLocalRateStore(ctx)
-	return recordIssuance(ctx, c.cfg.Throttle)
+	ch, err := c.challengeCache(ctx)
+	if err != nil {
+		return err
+	}
+	c.warnLocalRateStore(ctx, ch)
+	return recordIssuance(ctx, ch, c.cfg.Throttle)
 }
 
 // Verdict re-exports the outcome of a check for callers that want detail.

@@ -81,13 +81,13 @@ func writeImage(out *strings.Builder, src string, attrs []Attr) {
 // recordIssuance reserves one attempt in the client's rolling minute. The
 // framework's token bucket refills continuously, so it cannot enforce this
 // window. A compare-and-swap reserves each attempt across app processes.
-func recordIssuance(ctx context.Context, limit int) error {
+func recordIssuance(ctx context.Context, ch *cache.Cache, limit int) error {
 	sum := sha256.Sum256([]byte(client(ctx)))
 	key := fmt.Sprintf("captcha:issue:%x", sum[:16])
 	ctx, cancel := cacheContext(ctx)
 	defer cancel()
 	for range 100 {
-		old, found, err := cache.Get[[]int64](ctx, key)
+		old, found, err := ch.Get[[]int64](ctx, key)
 		if err != nil {
 			return err
 		}
@@ -109,7 +109,7 @@ func recordIssuance(ctx context.Context, limit int) error {
 		// Expire the cache entry after the latest attempt ages out. Give
 		// stores with coarse TTL precision time to keep the full window.
 		ttl := time.Unix(0, next[len(next)-1]).Add(time.Minute + time.Second).Sub(now)
-		swapped, err := cache.CompareAndSwap(ctx, key, previous, next, ttl)
+		swapped, err := ch.CompareAndSwap(ctx, key, previous, next, ttl)
 		if err != nil || swapped {
 			return err
 		}
