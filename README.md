@@ -19,6 +19,9 @@ go get github.com/bowerbird-si/laravel-go-captcha
 
 Register the package, show the image, and check the answer with the rule:
 
+The package needs `APP_KEY` and a cache store shared by every process (Redis or the database cache; for a
+single process, `CAPTCHA_SINGLE_PROCESS=true` allows the default memory store).
+
 ```go
 // bootstrap/app.go
 Packages: []laravel.Package{captcha.New()},

@@ -24,7 +24,13 @@ captcha with application throttling, and offer an accessible alternative.
   at most 2 seconds. A rollback can't restore a used challenge, and a lagging replica can't serve an old one
   (`replica_test.go`). Stores that can't guarantee this are refused at startup.
 - **Brute force.** Every check reserves one unit of the per-client, per-profile failure limit before it
-  reads the record, and keeps it only for a wrong answer, so concurrent guesses can't exceed the limit.
+  reads the record, and keeps it for a wrong answer or an unknown outcome, so concurrent guesses can't
+  exceed the limit in a clock minute. It is a rate bound: math profiles have 29 possible answers and are
+  capped at 3 attempts.
+- **Durability.** At-most-once holds while the store keeps acknowledged writes. A failover to a replica that
+  missed the consuming write, or a restore from an older backup, can revive an open copy; the guide says so.
+- **Session rotation.** Rotating the session id doesn't revoke an open challenge recorded under the old id;
+  it still expires at its deadline.
 - **Malformed input.** Answers over 256 bytes, invalid UTF-8 or containing U+FFFD are always wrong.
   `internal/challenge/fuzz_test.go::FuzzCheck` checks that no input passes without the answer.
 - **Resource exhaustion and output injection.** Issuance, wrong answers, input size, retention, render

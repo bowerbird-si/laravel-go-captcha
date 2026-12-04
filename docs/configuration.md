@@ -1,6 +1,6 @@
 # Configuration
 
-Laravel for Go has no config files. The package reads a few environment variables when it registers, and
+Laravel for Go has no config files: the package reads a few environment variables when it registers, and
 you change everything else in code, in the function you pass to `captcha.New`.
 
 ## Environment
@@ -35,10 +35,10 @@ Like PHP, a profile doesn't inherit from the `default` profile: keys you don't s
 | `Length` | 1 to 32 | Number of characters. |
 | `Width`, `Height` | 1 to 1000, 16 to 400 | Image size in pixels. |
 | `Quality` | 1 to 100 | JPEG quality. |
-| `Math` | | Draws `x + y = ` and expects the sum. |
+| `Math` | | Draws `x + y = ` and expects the sum. Needs `Attempts` from 1 to 3. |
 | `Sensitive` | | Keeps the case of answers. |
 | `Characters` | 1 to 256 entries | The alphabet for this profile; an entry may be several characters. |
-| `Expire` | | How long a challenge may be answered, or `captcha.NoDeadline`. |
+| `Expire` | | How long a challenge may be answered, or `captcha.NoDeadline`, which still ends after `Config.NoDeadlineLifetime` (24 hours by default). |
 | `Attempts` | | Answers a challenge accepts: `1` (default), any number, or `captcha.Unlimited`. |
 | `Lines`, `LineWidth`, `LineColor` | 0 to 100, 1 to 20 | Noise lines. mews/captcha draws `Lines + 1`. |
 | `Angle` | 0 to 180 | The largest rotation of a character, in degrees. |
@@ -77,11 +77,16 @@ Each challenge is a record in a cache store. A check consumes it with an atomic 
 simultaneous correct answers exactly one passes. The store must therefore be shared by every process of
 your application:
 
-- **Redis** and the **database** cache on Postgres or SQLite (a separate file) are tested.
+- **Redis** and the **database** cache on Postgres or on a SQLite file of its own are tested and accepted.
 - `discard` and `failover` are refused when the application starts.
 - `memory` is refused unless `CAPTCHA_SINGLE_PROCESS=true`.
-- A custom store needs `Config.TrustStore = true`, which states that it is shared and its compare-and-swap is
-  atomic.
+- Any other store, including a custom one registered under a built-in name, needs `Config.TrustStore = true`.
+  That states the store is shared by every process and that its compare-and-swap and counters are atomic.
+
+**Durability.** A used challenge can't pass again as long as the store keeps the write that marked it used.
+If a Redis primary fails over to a replica that missed that write, or the store is restored from an older
+backup, an open copy of the challenge can come back. Where that matters, configure the store to keep
+acknowledged writes, or clear the captcha keys after a failover or restore.
 
 Store operations run outside the caller's database transaction and read from the writer, so a rollback
 can't bring a used challenge back and a lagging replica can't serve an old one. Each operation waits at most
@@ -93,8 +98,12 @@ store and fails.
 ## Limits
 
 - **Issuance:** `CAPTCHA_THROTTLE` images per minute per client. Beyond that, a 429.
-- **Wrong answers:** `CAPTCHA_FAILURES` per minute per client and profile. Every check reserves one unit
-  before it reads anything and returns it unless the answer was wrong, so even simultaneous guesses can't
-  exceed the limit. This is what stops brute force on a `math` profile, which has few possible answers.
-- **Rendering:** at most `Config.RenderConcurrency` images are drawn at once (default: the number of CPUs).
-  When all are busy for 50 ms, the image routes answer 503 with `Retry-After: 1`.
+- **Wrong answers:** at most `CAPTCHA_FAILURES` committed wrong answers per client and profile in each clock
+  minute. Every check reserves one unit before it reads anything, and gets it back unless the answer was
+  wrong or the outcome is unknown, so simultaneous guesses can't exceed the limit. Because the window is a
+  clock minute, up to twice the limit can land within 60 seconds across a minute boundary. It is a rate
+  bound, not a guarantee: a math profile has only 29 possible sums, so keep its `Attempts` low (at most 3).
+- **The client** is the request's IP address, as the framework resolves it through your trusted proxies. A
+  proxy you trust must set the forwarded address correctly. Checks made without a request share one bucket.
+- **Rendering:** at most `Config.RenderConcurrency` images are drawn at once (default: `GOMAXPROCS`). When
+  all are busy for 50 ms, the image routes answer 503 with `Retry-After: 1`.

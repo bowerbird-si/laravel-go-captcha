@@ -1,5 +1,17 @@
 # Getting started
 
+Install the package, protect a first form with a session captcha, and add a keyed captcha for an API.
+
+## Before you start
+
+- **An application key.** Answers are checked against an HMAC keyed with `APP_KEY`, so the application
+  needs one (`go run . key:generate`).
+- **A shared cache store.** Challenges live in the cache, which must be shared by every process: Redis, or
+  the database cache on Postgres or on a SQLite file of its own. The package refuses to start on a store that
+  can't keep challenges safely. For a single process, such as local development or tests, the default
+  `memory` store works with `CAPTCHA_SINGLE_PROCESS=true`. See
+  [Configuration](configuration.md#the-challenge-store).
+
 ## Install
 
 ```sh
@@ -23,10 +35,8 @@ That registers two routes:
   `{"sensitive", "key", "img"}` and doesn't use the session.
 
 The profile is optional and defaults to `default`. The five profiles mews/captcha ships are there:
-`default`, `flat`, `mini`, `inverse` and `math`.
-
-The challenges live in your application's cache, which must be shared between processes. In
-production, use Redis or the database cache (see [Configuration](configuration.md#the-challenge-store)).
+`default`, `flat`, `mini`, `inverse` and `math`. Like PHP's, the shipped `math` profile draws nine
+characters; a profile only asks for a sum when you set `Math = true`.
 
 ## A session form
 
@@ -55,10 +65,10 @@ func (f *ContactForm) Rules(r *web.Request) (validation.Rules, error) {
 ```
 
 A correct answer passes once. Reusing it, a wrong answer, an expired challenge or a challenge for another
-profile all fail with "The captcha is incorrect." The rule fails a missing or empty answer even without
-`rule.Required`.
+profile all fail with "The captcha is incorrect." (the message names the field). The rule fails a missing
+or empty answer even without `rule.Required`.
 
-For another profile, name it in both places: `{{captchaSrc "math"}}` and `captcha.Rule(r).Profile("math")`.
+For another profile, name it in both places: `{{captchaSrc "flat"}}` and `captcha.Rule(r).Profile("flat")`.
 
 ## A keyed form for an API
 
@@ -76,8 +86,8 @@ func (f *KeyedForm) Rules() validation.Rules {
 }
 ```
 
-`captcha.Keyed()` reads the challenge id from the `captcha_key` field. The key is an opaque random id:
-nothing the client receives can check a guess.
+`captcha.Keyed()` reads the challenge id from the `captcha_key` field; `captcha.KeyedWith(key)` takes an
+id the handler already has. The key is an opaque random id: nothing the client receives can check a guess.
 
 ## A keyed form rendered by the server
 
@@ -101,10 +111,22 @@ func contact(r *web.Request) *web.Response {
 
 ## Checking in code
 
+The session challenge, profile `default`:
+
 ```go
-ok, err := captcha.Check(r, value)                    // the session challenge, profile "default"
-ok, err := captcha.Check(r, value, captcha.WithProfile("math"))
-ok, err := captcha.CheckKey(r, key, value, "default") // a keyed challenge
+ok, err := captcha.Check(r, value)
+```
+
+The session challenge of another profile:
+
+```go
+ok, err := captcha.Check(r, value, captcha.WithProfile("flat"))
+```
+
+A keyed challenge:
+
+```go
+ok, err := captcha.CheckKey(r, key, value, "default")
 ```
 
 An error means the check couldn't run, for example because the store didn't answer. Treat it as a failed

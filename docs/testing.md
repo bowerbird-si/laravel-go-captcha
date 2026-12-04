@@ -12,12 +12,14 @@ Every rule passes and the routes aren't registered, in that test application onl
 
 ## Answer it
 
-To test the real flow, record the answers the package issues:
+To test the real flow, record the answers the package issues. A test application runs in one process, so
+it can use the `memory` cache with `CAPTCHA_SINGLE_PROCESS=true`:
 
 ```go
 pkg := captcha.New()
 rec := captchatest.Record(pkg)
-client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{pkg}})
+client := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{pkg}},
+	laraveltest.Env(map[string]string{"CAPTCHA_SINGLE_PROCESS": "true"}))
 
 client.Get("/captcha/default").AssertOK()
 client.Post("/contact", url.Values{
