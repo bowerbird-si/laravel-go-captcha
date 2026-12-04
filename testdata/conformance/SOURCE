@@ -1,3 +1,4 @@
 Copied unchanged from bowerbird-si/laravel-rust-captcha, conformance/fixtures,
-commit 5981b76 (main). Regenerate there, then copy
-the folder here again; never edit these files in this repository.
+commit 30cb21f (branch feat/gin-4523-drawing; re-pin to main before merging).
+Regenerate there, then copy the folder here again; never edit these files in
+this repository.
