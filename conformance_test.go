@@ -89,3 +89,15 @@ func TestShippedProfilesMatchPHP(t *testing.T) {
 		}
 	}
 }
+
+// The runner understands fixtures format 1. A new format from the owner
+// (laravel-rust-captcha) needs the runner updated before the copy.
+func TestFixturesFormatVersion(t *testing.T) {
+	var m struct {
+		FormatVersion int `json:"format_version"`
+	}
+	readFixture(t, "manifest.json", &m)
+	if m.FormatVersion != 1 {
+		t.Fatalf("fixtures format_version is %d; this runner understands 1", m.FormatVersion)
+	}
+}
