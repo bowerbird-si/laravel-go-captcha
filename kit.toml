@@ -19,7 +19,7 @@ trust_line = false              # true only once two separate production project
 used_in_bowerbird = false       # true only when Bowerbird runs it
 
 [readme]
-listed = false                  # true once the package's listing on oss.bowerbird.si is approved; the site lists only packages with true
+listed = true                   # true once the package's listing on oss.bowerbird.si is approved; the site lists only packages with true
 scorecard_badge = false         # true once an OpenSSF Scorecard report is published
 
 [ci]

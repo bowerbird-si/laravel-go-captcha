@@ -1,0 +1,56 @@
+tagline = "A self-hosted image captcha for Laravel for Go, ported from mews/captcha"
+lead = "Draws the captcha on your own server and checks the answer there, so nothing goes to a third party. It keeps mews/captcha's profiles, routes and rules, and is tested against fixtures the PHP package generates. Each challenge passes at most once."
+install = "go get github.com/bowerbird-si/laravel-go-captcha"
+
+[[feature]]
+title = "Session and keyed captchas"
+text = "A session captcha for server-rendered forms, and a keyed one for APIs and single-page apps that never touches the session."
+
+[[feature]]
+title = "mews/captcha's profiles and drawing"
+text = "The five shipped profiles, custom ones and math captchas, drawn with the bundled fonts and backgrounds; GD's filters and resize are matched."
+
+[[feature]]
+title = "One pass per challenge"
+text = "A check consumes the challenge atomically on Redis or the database cache: of many simultaneous correct answers, exactly one passes."
+
+[[feature]]
+title = "Nothing secret leaves the server"
+text = "The answer is never stored or sent. The store keeps a keyed verifier, and the API key is an opaque random id."
+
+[[feature]]
+title = "Limits built in"
+text = "Wrong answers are limited per client and profile, and image requests per client, on the same store as the challenges."
+
+[[feature]]
+title = "Moving from PHP"
+text = "`ParsePHPConfig` reads an exported `config('captcha')`, and the guide maps every mews/captcha call to its Go equivalent."
+
+[[example]]
+title = "A session form"
+text = "Register the package, show the image, and check the answer with the rule."
+lang = "go"
+code = '''
+// bootstrap/app.go
+Packages: []laravel.Package{captcha.New()},
+
+// The form: <img src="{{captchaSrc "default"}}"> and <input name="captcha">
+func (f *ContactForm) Rules(r *web.Request) (validation.Rules, error) {
+	return validation.For(f, rule.Field(&f.Captcha, rule.Required, captcha.Rule(r))), nil
+}
+'''
+
+[[example]]
+title = "A keyed captcha for an API"
+text = "The client fetches `GET /captcha/api/default`, shows `img`, and sends the answer back with `key`."
+lang = "go"
+code = '''
+type KeyedForm struct {
+	Captcha    string `json:"captcha"`
+	CaptchaKey string `json:"captcha_key"`
+}
+
+func (f *KeyedForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Captcha, rule.Required, captcha.Keyed()))
+}
+'''
