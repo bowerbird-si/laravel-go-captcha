@@ -23,9 +23,12 @@ and backed by a check (`STANDARDS.md` sections 4 and 16).
 4. **Differences from PHP** (ports): each `diverged` row, plainly.
 5. **Installation and configuration.**
 6. **Compatibility**: the framework range, MSRV or Go version.
-7. **Credits**: the PHP package and other upstream projects, by name and link. Legally required notices
+7. **Contributing**: a short, plain welcome. Contributions of every size are welcome, AI-assisted ones
+   included ("please say what you checked"); run `scripts/kit ci`; link `CONTRIBUTING.md`; open an issue
+   if unsure.
+8. **Credits**: the PHP package and other upstream projects, by name and link. Legally required notices
    stay in `NOTICE`.
-8. **Status and licence**: the maintenance status, "Community package, not affiliated with Laravel.",
+9. **Status and licence**: the maintenance status, "Community package, not affiliated with Laravel.",
    MIT, and the trust line only if `kit.toml` opts in.
 
 Longer material goes in `docs/` (the `package-docs` skill).
@@ -79,9 +82,8 @@ generated parts are stale.
 - **Compatibility:** only versions CI tests.
 - **Parity:** only `covered` rows with tests; the level comes from the matrix.
 - **Security:** describe what the package does ("answers are hashed with …"), not adjectives.
-- **Production use:** the trust line "Used in production across multiple projects" only when
-  `trust_line = true` in `kit.toml`. A maintainer sets that only after confirming at least two separate
-  production projects run the package. Don't name them.
+- **Production use:** the line "Used in production across multiple projects" appears when
+  `trust_line = true` in `kit.toml`, a maintainers' decision. Don't name the projects.
 
 ## Voice
 

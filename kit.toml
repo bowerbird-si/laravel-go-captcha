@@ -2,8 +2,8 @@
 # `kit upgrade` updates [kit]; the rest is yours. Reference: the kit's README.
 
 [kit]
-version = "0.1.0"
-commit = "51353e5370ec8d5e2ecb491a7a71fe1b0908e44c"
+version = "0.1.1"
+commit = "38eaecb09aa87f0e5e4f616ef1d477c17272f4a5"
 
 [package]
 name = "laravel-go-captcha"
