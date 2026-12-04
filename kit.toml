@@ -10,10 +10,10 @@ name = "laravel-go-captcha"
 slug = "go-captcha"
 language = "go"
 kind = "port"
-description = "TODO: one sentence on what laravel-go-captcha does."
+description = "Self-hosted image captcha for Laravel for Go, based on mews/captcha: profiles, session and keyed modes, one-time challenges and validation rules. Community package, not affiliated with Laravel."
 laravel = true
 maintenance = "active"          # active | maintenance | unmaintained
-security_sensitive = false
+security_sensitive = true
 trust_line = false              # true only once two separate production projects run it
 used_in_bowerbird = false       # true only when Bowerbird runs it
 
@@ -22,11 +22,13 @@ parity_badge = false            # ports: true once the docs site lists the packa
 scorecard_badge = false         # true once an OpenSSF Scorecard report is published
 
 [ci]
-services = []                   # postgres, redis, mysql: started by `kit ci` in CI
+services = ["postgres", "redis"] # started by `kit ci` in CI
 run_examples = []               # examples to run, not just build
 
 [ci.env]
-# TEST_DATABASE_URL = "{postgres_url}"
+CAPTCHA_TEST_POSTGRES_URL = "{postgres_url}"
+CAPTCHA_TEST_REDIS_URL = "{redis_url}"
 
 [ci.skip]
-# step = "Why this step doesn't apply, in a sentence."
+staticcheck = "staticcheck v0.8.2 can't analyse Go 1.27 code yet (generic methods); re-enable when a release supports it."
+govulncheck = "govulncheck v1.10.0 can't analyse Go 1.27 code yet (generic methods); re-enable when a release supports it."

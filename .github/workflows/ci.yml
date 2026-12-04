@@ -1,3 +1,5 @@
+# The thin wrapper around the package kit: every check lives in `scripts/kit ci`. Managed by the kit
+# (`kit upgrade` moves the pin); don't add jobs here.
 name: CI
 
 on:
@@ -13,43 +15,5 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  go:
-    name: gofmt, vet, tidy, test
-    runs-on: ubuntu-24.04
-    timeout-minutes: 20
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: captcha
-          POSTGRES_PASSWORD: captcha
-          POSTGRES_DB: laravel_go_captcha_test
-        ports: ["5432:5432"]
-        options: >-
-          --health-cmd "pg_isready -U captcha"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 20
-      redis:
-        image: redis:7
-        ports: ["6379:6379"]
-        options: >-
-          --health-cmd "redis-cli ping"
-          --health-interval 2s
-          --health-timeout 5s
-          --health-retries 20
-    env:
-      CAPTCHA_TEST_POSTGRES_URL: postgres://captcha:captcha@localhost:5432/laravel_go_captcha_test?sslmode=disable
-      CAPTCHA_TEST_REDIS_URL: redis://localhost:6379
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
-        with:
-          go-version-file: go.mod
-      - name: gofmt
-        run: test -z "$(gofmt -l .)" || { gofmt -l .; exit 1; }
-      - run: go vet ./...
-      - name: go mod tidy
-        run: go mod tidy -diff
-      - run: go test -race -count=1 ./...
-      - run: go test -race -count=1 -tags captcha_noassets ./...
+  kit:
+    uses: bowerbird-si/package-kit/.github/workflows/package.yml@f9400cc5ca8527334e74f05989bfd0312c2be48d # kit-v0.1.0
