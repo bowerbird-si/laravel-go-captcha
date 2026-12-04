@@ -70,8 +70,8 @@ func TestGoldenProfiles(t *testing.T) {
 			if *update {
 				write(t, file, got)
 			}
-			if !bytes.Equal(got, read(t, file)) {
-				t.Fatalf("JPEG differs from %s (use -update to regenerate)", file)
+			if diff := maxPixelDiff(t, got, read(t, file)); diff > goldenTolerance {
+				t.Fatalf("image differs from %s by up to %d per channel (use -update to regenerate)", file, diff)
 			}
 			config, err := jpeg.DecodeConfig(bytes.NewReader(got))
 			if err != nil || config.Width != p.Width || config.Height != p.Height {
@@ -82,6 +82,39 @@ func TestGoldenProfiles(t *testing.T) {
 	if *phpSamples != "" {
 		makeSheet(t, names, *phpSamples)
 	}
+}
+
+// goldenTolerance absorbs JPEG encoder and rasterizer changes between Go
+// versions. A change in the drawing itself moves pixels by far more.
+const goldenTolerance = 8
+
+// maxPixelDiff decodes two JPEGs of the same size and returns the largest
+// difference in any colour channel.
+func maxPixelDiff(t *testing.T, a, b []byte) int {
+	t.Helper()
+	ia, err := jpeg.Decode(bytes.NewReader(a))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ib, err := jpeg.Decode(bytes.NewReader(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ia.Bounds() != ib.Bounds() {
+		t.Fatalf("image size %v, golden %v", ia.Bounds(), ib.Bounds())
+	}
+	worst := 0
+	for y := ia.Bounds().Min.Y; y < ia.Bounds().Max.Y; y++ {
+		for x := ia.Bounds().Min.X; x < ia.Bounds().Max.X; x++ {
+			r1, g1, b1, _ := ia.At(x, y).RGBA()
+			r2, g2, b2, _ := ib.At(x, y).RGBA()
+			for _, d := range []int{int(r1>>8) - int(r2>>8), int(g1>>8) - int(g2>>8), int(b1>>8) - int(b2>>8)} {
+				worst = max(worst, d, -d)
+			}
+		}
+	}
+
+	return worst
 }
 
 func read(t *testing.T, path string) []byte {

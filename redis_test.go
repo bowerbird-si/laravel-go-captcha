@@ -8,7 +8,6 @@ import (
 	laravel "go.laravel.com"
 	"go.laravel.com/laraveltest"
 
-	captcha "github.com/bowerbird-si/laravel-go-captcha"
 	"github.com/bowerbird-si/laravel-go-captcha/captchatest"
 )
 
@@ -28,10 +27,10 @@ func TestTwoInstancesPassOnceRedis(t *testing.T) {
 		"CAPTCHA_THROTTLE": "0",
 		"CAPTCHA_FAILURES": "0",
 	})
-	issuer := captcha.New()
+	issuer := newTestCaptcha()
 	rec := captchatest.Record(issuer)
 	a := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{issuer}}, env)
-	b := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{captcha.New()}}, env)
+	b := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{newTestCaptcha()}}, env)
 	if failures := assertTwoInstancesPassOnce(t, a, b, rec); failures != 0 {
 		t.Fatalf("%d Redis checks had store errors", failures)
 	}

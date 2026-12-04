@@ -19,7 +19,7 @@ import (
 func TestCheckReadsWriterWithLaggingReplica(t *testing.T) {
 	replicaURL := sqliteURL(t)
 	replica, _ := dbApp(t, replicaURL, testKey)
-	pkg := captcha.New(func(c *captcha.Config) {
+	pkg := newTestCaptcha(func(c *captcha.Config) {
 		p := c.Profiles["default"]
 		p.Attempts = 2
 		c.Profiles["default"] = p

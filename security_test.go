@@ -74,7 +74,7 @@ func TestInterruptedCheckFailsClosed(t *testing.T) {
 	for _, want := range []error{context.Canceled, challenge.ErrContended} {
 		t.Run(want.Error(), func(t *testing.T) {
 			store := &interruptedStore{Store: cache.NewMemoryStore()}
-			pkg := captcha.New(func(c *captcha.Config) {
+			pkg := newTestCaptcha(func(c *captcha.Config) {
 				c.Throttle, c.Failures = 0, 0
 				c.SingleProcess = true
 			})
@@ -245,7 +245,7 @@ func TestAnswersAndVerifiersStayOffTheWire(t *testing.T) {
 	// accidental substrings in binary images or randomized headers.
 	const part = "Q7mX"
 	answer := strings.Repeat(part, 5)
-	pkg := captcha.New(func(c *captcha.Config) {
+	pkg := newTestCaptcha(func(c *captcha.Config) {
 		c.SingleProcess = true
 		p := captcha.Defaults()
 		p.Characters = []string{part}
@@ -367,7 +367,7 @@ func assertNoCaptchaMaterial(t *testing.T, where, value, answer string, verifier
 }
 
 func TestDefaultFailureLimitOnUnlimitedMath(t *testing.T) {
-	pkg := captcha.New(func(c *captcha.Config) {
+	pkg := newTestCaptcha(func(c *captcha.Config) {
 		c.SingleProcess = true
 		p := captcha.Defaults()
 		p.Math, p.Attempts, p.Expire = true, captcha.Unlimited, 2*time.Minute
@@ -427,7 +427,7 @@ func TestProductionWarnsAboutProcessLocalThrottles(t *testing.T) {
 			slog.SetDefault(slog.New(slog.NewTextHandler(&log, nil)))
 			t.Cleanup(func() { slog.SetDefault(old) })
 
-			pkg := captcha.New(func(c *captcha.Config) {
+			pkg := newTestCaptcha(func(c *captcha.Config) {
 				c.SingleProcess = true
 				if !tc.enabled {
 					c.Throttle, c.Failures = 0, 0

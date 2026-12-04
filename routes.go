@@ -77,6 +77,7 @@ func issueFailure(err error) *web.Response {
 	if errors.Is(err, ErrRendererBusy) {
 		res := web.Abort(http.StatusServiceUnavailable)
 		res.Header.Set("Cache-Control", "no-store")
+		res.Header.Set("Retry-After", "1")
 		return res
 	}
 	return web.Fail(err)
