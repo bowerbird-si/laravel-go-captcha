@@ -22,6 +22,7 @@ type verifierFixture struct {
 	Vectors []struct {
 		Answer           string  `json:"answer"`
 		Input            string  `json:"input"`
+		InputHex         *string `json:"input_hex"`
 		Sensitive        bool    `json:"sensitive"`
 		AppKey           string  `json:"app_key"`
 		ID               string  `json:"id"`
@@ -92,15 +93,23 @@ func TestSharedVerifierVectors(t *testing.T) {
 		if got := hex.EncodeToString(Verifier(key, v.ID, v.Profile, na)); got != v.VerifierHex {
 			t.Errorf("#%d %s: verifier %s, want %s", i, v.Note, got, v.VerifierHex)
 		}
-		ni, ok := Normalize(v.Input, v.Sensitive)
+		input := v.Input
+		if v.InputHex != nil {
+			decoded, err := hex.DecodeString(*v.InputHex)
+			if err != nil {
+				t.Fatalf("#%d %s: invalid input_hex: %v", i, v.Note, err)
+			}
+			input = string(decoded)
+		}
+		ni, ok := Normalize(input, v.Sensitive)
 		switch {
 		case v.NormalizedInput == nil && ok:
-			t.Errorf("#%d %s: input normalized to %q, want too long", i, v.Note, ni)
+			t.Errorf("#%d %s: input normalized to %q, want rejection", i, v.Note, ni)
 		case v.NormalizedInput != nil && (!ok || ni != *v.NormalizedInput):
 			t.Errorf("#%d %s: input normalized to %q (%v), want %q", i, v.Note, ni, ok, *v.NormalizedInput)
 		}
 		want, _ := hex.DecodeString(v.VerifierHex)
-		if got := Matches([][]byte{key}, want, v.ID, v.Profile, v.Input, v.Sensitive); got != v.Passes {
+		if got := Matches([][]byte{key}, want, v.ID, v.Profile, input, v.Sensitive); got != v.Passes {
 			t.Errorf("#%d %s: passes = %v, want %v", i, v.Note, got, v.Passes)
 		}
 	}

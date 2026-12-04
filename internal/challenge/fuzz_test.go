@@ -12,11 +12,12 @@ func FuzzCheck(f *testing.F) {
 	f.Add("AbCdE", " ABCDE\r\n", false, false)
 	f.Add("AbCdE", "abcde", true, false)
 	f.Add("İΣ", "i̇σ", false, false)
-	f.Add("�é", "\xffé", false, false)
+	f.Add("é", "\xffé", false, false)
+	f.Add("é", "\uFFFDé", false, false)
 	f.Add("AbCdE", "AbCdE", false, true)
 	f.Add("x", strings.Repeat("x", 256), true, false)
 	f.Fuzz(func(t *testing.T, answer, input string, sensitive, huge bool) {
-		if !utf8.ValidString(answer) || len(answer) > 256 {
+		if !utf8.ValidString(answer) || strings.ContainsRune(answer, utf8.RuneError) || len(answer) > 256 {
 			return
 		}
 		if huge {
@@ -30,7 +31,7 @@ func FuzzCheck(f *testing.F) {
 		}, now)
 		want := Expect{Mode: Keyed, Profile: "default"}
 
-		expected := len(input) <= 256 && utf8.ValidString(input) &&
+		expected := len(input) <= 256 && utf8.ValidString(input) && !strings.ContainsRune(input, utf8.RuneError) &&
 			fuzzNormalized(input, sensitive) == fuzzNormalized(answer, sensitive)
 		v := check(t, s, "k", want, input, now)
 		if passed := v.Kind == Passed; passed != expected {

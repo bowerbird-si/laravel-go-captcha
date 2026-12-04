@@ -7,6 +7,7 @@ import (
 	"maps"
 	"runtime"
 	"slices"
+	"strings"
 	"time"
 	"unicode/utf8"
 
@@ -149,8 +150,9 @@ type Config struct {
 	// RenderConcurrency caps simultaneous calls to PHP's Captcha::create
 	// equivalent. Zero uses GOMAXPROCS.
 	RenderConcurrency int
-	// Store names the cache store for challenges, or "" for the application's
-	// default. CAPTCHA_STORE sets it. It must be shared between processes.
+	// Store names the cache store for challenges and failure quotas, or ""
+	// for the application's default. CAPTCHA_STORE sets it. It must be
+	// shared between processes.
 	Store string
 	// SingleProcess allows a process-local store (memory), for an application
 	// that runs exactly one process. CAPTCHA_SINGLE_PROCESS sets it.
@@ -161,8 +163,9 @@ type Config struct {
 	// Throttle is how many challenges a client may get per minute, on every
 	// entry point; 0 turns it off. CAPTCHA_THROTTLE sets it.
 	Throttle int
-	// Failures is how many wrong answers a client may give per minute and
-	// profile; 0 turns it off. CAPTCHA_FAILURES sets it.
+	// Failures caps wrong answers per client and profile in a fixed minute.
+	// Checks reserve one unit in advance. Zero turns the limit off.
+	// CAPTCHA_FAILURES sets it.
 	Failures int
 	// NoDeadlineLifetime is how long a challenge of a NoDeadline profile
 	// lives.
@@ -193,7 +196,7 @@ func (c Config) validate() error {
 	if _, ok := c.Profiles["default"]; !ok {
 		errs = append(errs, errors.New(`captcha: the "default" profile is missing`))
 	}
-	if err := checkCharacters("Characters", c.Characters); err != nil {
+	if err := checkCharacters("global Characters", c.Characters); err != nil {
 		errs = append(errs, err)
 	}
 	if c.NoDeadlineLifetime <= 0 {
@@ -247,6 +250,9 @@ func checkCharacters(what string, chars []string) error {
 	for _, c := range chars {
 		if c == "" || !utf8.ValidString(c) {
 			return fmt.Errorf("captcha: %s has an empty or invalid entry", what)
+		}
+		if strings.ContainsRune(c, utf8.RuneError) {
+			return fmt.Errorf("captcha: %s contains the Unicode replacement character (U+FFFD)", what)
 		}
 	}
 

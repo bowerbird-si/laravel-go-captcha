@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"time"
+	"unicode/utf8"
 )
 
 // Store is what the challenge state machine needs from a cache: raw reads,
@@ -88,10 +89,14 @@ func Create(ctx context.Context, store Store, keyFor func(id string) string, app
 	}
 	normalized, ok := Normalize(in.Answer, in.Sensitive)
 	if !ok {
-		if len(in.Answer) <= MaxAnswerBytes {
+		switch {
+		case len(in.Answer) > MaxAnswerBytes:
+			return Record{}, fmt.Errorf("challenge: the answer is longer than %d bytes", MaxAnswerBytes)
+		case !utf8.ValidString(in.Answer):
 			return Record{}, errors.New("challenge: the answer contains invalid UTF-8")
+		default:
+			return Record{}, errors.New("challenge: the answer contains the Unicode replacement character (U+FFFD)")
 		}
-		return Record{}, fmt.Errorf("challenge: the answer is longer than %d bytes", MaxAnswerBytes)
 	}
 	r := Record{
 		V:         Version,
@@ -196,7 +201,9 @@ func Check(ctx context.Context, store Store, key string, keys [][]byte, want Exp
 		if err != nil {
 			return Verdict{}, err
 		}
-		if err := ctx.Err(); err != nil {
+		// Once the store confirms a wrong attempt, keep it counted even
+		// if the request was canceled while the swap was in flight.
+		if err := ctx.Err(); err != nil && (!swapped || verdict.Kind != Wrong) {
 			return Verdict{}, err
 		}
 		if swapped {

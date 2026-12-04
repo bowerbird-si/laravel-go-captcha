@@ -157,21 +157,20 @@ func sqliteCache(app *config.Config) bool {
 	return len(url) >= 7 && url[:7] == "sqlite:"
 }
 
-// store returns the challenge store, bound outside the caller's transaction
-// and reading from the writer, with a bounded wait. Call the returned cancel
-// when done.
-func (c *Captcha) store(ctx context.Context) (challenge.Store, context.Context, context.CancelFunc, error) {
+func (c *Captcha) challengeCache(ctx context.Context) (*cache.Cache, error) {
 	ch := cache.From(ctx)
 	if c.cfg.Store != "" {
 		ch = cache.Use(c.cfg.Store).Resolve(ctx)
 	}
 	c.storeOnce.Do(func() { c.storeErr = c.checkBackend(ch.Store()) })
-	if c.storeErr != nil {
-		return nil, nil, nil, c.storeErr
-	}
-	bound, cancel := context.WithTimeout(db.ReadFromWriter(db.TrackWrites(db.Outside(ctx))), 2*time.Second)
 
-	return challenge.CacheStore{Cache: ch}, bound, cancel, nil
+	return ch, c.storeErr
+}
+
+// cacheContext bounds cache operations, keeps them outside the caller's
+// transaction, and reads from the writer.
+func cacheContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeout(db.ReadFromWriter(db.TrackWrites(db.Outside(ctx))), 2*time.Second)
 }
 
 func (c *Captcha) checkBackend(s cache.Store) error {
@@ -295,12 +294,13 @@ func (c *Captcha) withStore(ctx context.Context, run func(s challenge.Store, sct
 	if err != nil {
 		return err
 	}
-	s, sctx, cancel, err := c.store(ctx)
+	ch, err := c.challengeCache(ctx)
 	if err != nil {
 		return err
 	}
+	sctx, cancel := cacheContext(ctx)
 	defer cancel()
-	err = run(s, sctx, keys)
+	err = run(challenge.CacheStore{Cache: ch}, sctx, keys)
 	if errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil {
 		return fmt.Errorf("captcha: the challenge store didn't answer within 2 seconds; on SQLite, check the captcha before db.Transaction, or give the cache its own connection: %w", err)
 	}
@@ -402,6 +402,13 @@ func (c *Captcha) CheckSession(r *web.Request, value string, opts ...CheckOption
 	if !r.HasSession() {
 		return Verdict{}, fmt.Errorf("captcha: %s %s has no session: session captchas need the web middleware group (StartSession)", r.Method, r.URL.Path)
 	}
+
+	return c.withFailureReservation(r, name, func() (Verdict, error) {
+		return c.checkSession(r, name, value)
+	})
+}
+
+func (c *Captcha) checkSession(r *web.Request, name, value string) (Verdict, error) {
 	marker, _ := r.Session().Value[map[string]string](sessionMarker)
 	id := marker[name]
 	if id == "" {
@@ -432,26 +439,18 @@ func (c *Captcha) CheckSession(r *web.Request, value string, opts ...CheckOption
 // CheckKeyed answers the keyed challenge key for profile ("" means
 // "default") and returns the verdict.
 func (c *Captcha) CheckKeyed(ctx context.Context, key, value, profile string) (Verdict, error) {
-	if !challenge.ValidID(key) {
-		return Verdict{Kind: challenge.Missing}, nil
-	}
+	name := cmp.Or(profile, "default")
 
-	return c.check(ctx, keyedKey(key), challenge.Expect{Mode: challenge.Keyed, Profile: cmp.Or(profile, "default")}, value)
+	return c.withFailureReservation(ctx, name, func() (Verdict, error) {
+		if !challenge.ValidID(key) {
+			return Verdict{Kind: challenge.Missing}, nil
+		}
+
+		return c.check(ctx, keyedKey(key), challenge.Expect{Mode: challenge.Keyed, Profile: name}, value)
+	})
 }
 
 func (c *Captcha) check(ctx context.Context, key string, want challenge.Expect, value string) (Verdict, error) {
-	failures := "captcha:fail:" + want.Profile + ":" + client(ctx)
-	if c.cfg.Failures > 0 {
-		c.warnLocalRateStore(ctx)
-		if _, err := rate.Check(ctx, failures, rate.PerMinute(c.cfg.Failures)); err != nil {
-			var tooMany *rate.TooManyAttemptsError
-			if errors.As(err, &tooMany) {
-				return Verdict{}, ErrTooManyFailures
-			}
-
-			return Verdict{}, err
-		}
-	}
 	var v Verdict
 	err := c.withStore(ctx, func(s challenge.Store, sctx context.Context, keys [][]byte) error {
 		var err error
@@ -459,10 +458,6 @@ func (c *Captcha) check(ctx context.Context, key string, want challenge.Expect, 
 
 		return err
 	})
-	if err == nil && v.Kind != challenge.Passed && c.cfg.Failures > 0 {
-		err = rate.Hit(ctx, failures, rate.PerMinute(c.cfg.Failures))
-	}
-
 	return v, err
 }
 
