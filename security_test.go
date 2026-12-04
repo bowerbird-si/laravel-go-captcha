@@ -13,12 +13,15 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	laravel "go.laravel.com"
 	"go.laravel.com/cache"
 	"go.laravel.com/config"
+	"go.laravel.com/date"
+	"go.laravel.com/db"
 	"go.laravel.com/laraveltest"
 	"go.laravel.com/routing"
 	"go.laravel.com/web"
@@ -407,6 +410,129 @@ func TestDefaultFailureLimitOnUnlimitedMath(t *testing.T) {
 		AssertInvalidMessage("captcha", "The captcha is incorrect.")
 	client.Travel(time.Minute)
 	submitKeyed(client, key, answer).AssertOK()
+}
+
+func unlimitedMath(c *captcha.Config) {
+	c.Failures = 10
+	p := captcha.Defaults()
+	p.Math, p.Attempts, p.Expire = true, captcha.Unlimited, 2*time.Minute
+	c.Profiles["default"] = p
+}
+
+func TestConcurrentFailureLimitMemory(t *testing.T) {
+	pkg := newTestCaptcha(unlimitedMath, func(c *captcha.Config) {
+		c.SingleProcess = true
+	})
+	app := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{pkg}}).Freeze()
+	assertConcurrentFailureLimit(t, app, app)
+}
+
+func TestConcurrentFailureLimitPostgres(t *testing.T) {
+	url := postgresURL(t)
+	a, _ := dbApp(t, url, testKey, unlimitedMath)
+	b, _ := dbApp(t, url, testKey, unlimitedMath)
+	createCacheTables(t, a)
+	// This scratch table still takes real row locks. Skip WAL flushes so
+	// unrelated disk writes can't consume the cache operation's deadline.
+	if _, err := db.Exec(a.Context(), "alter table cache set unlogged"); err != nil {
+		t.Fatal(err)
+	}
+	freezeTogether(a, b)
+	assertConcurrentFailureLimit(t, a, b)
+}
+
+func freezeTogether(a, b *laraveltest.Client) {
+	a.Freeze()
+	b.TravelTo(date.Now(a.Context()))
+}
+
+func assertConcurrentFailureLimit(t *testing.T, a, b *laraveltest.Client) {
+	t.Helper()
+	key := issueKey(t, a.Context(), "default")
+	var wrong, throttled atomic.Int32
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	contexts := []context.Context{a.Context(), b.Context()}
+	for i := range 50 {
+		ctx := contexts[i%len(contexts)]
+		wg.Go(func() {
+			<-start
+			v, err := captcha.From(ctx).CheckKeyed(ctx, key, "wrong", "default")
+			switch {
+			case err == nil && v.Kind == challenge.Wrong:
+				wrong.Add(1)
+			case errors.Is(err, captcha.ErrTooManyFailures):
+				throttled.Add(1)
+			default:
+				t.Errorf("check returned %+v, %v", v, err)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+
+	record := cachedRecord[challenge.Record](t, a.Context(), "captcha:k:"+key)
+	if wrong.Load() != 10 || throttled.Load() != 40 || record.Used != 10 {
+		t.Fatalf("wrong = %d, throttled = %d, attempts = %d; want 10, 40, 10", wrong.Load(), throttled.Load(), record.Used)
+	}
+	sum := sha256.Sum256([]byte("default:global"))
+	bucket := fmt.Sprintf("captcha:fail:%x:%d", sum[:16], date.Now(a.Context()).Truncate(time.Minute).Unix())
+	if failures := cachedRecord[int](t, a.Context(), bucket); failures != 10 {
+		t.Fatalf("stored failures = %d, want 10", failures)
+	}
+}
+
+func TestNonWrongChecksReturnFailureQuota(t *testing.T) {
+	pkg := newTestCaptcha(func(c *captcha.Config) {
+		c.Throttle, c.Failures = 0, 1
+		c.SingleProcess = true
+		p := captcha.Defaults()
+		p.Expire = 2 * time.Minute
+		c.Profiles["default"] = p
+	})
+	answers := captchatest.Record(pkg)
+	app := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{pkg}}).Freeze()
+	ctx := app.Context()
+	key := issueKey(t, ctx, "default")
+	assertKeyCheck(t, ctx, key, answers.AnswerFor(t, key), "default", challenge.Passed)
+	assertKeyCheck(t, ctx, key, "wrong", "default", challenge.Missing)
+	assertKeyCheck(t, ctx, "invalid key", "wrong", "default", challenge.Missing)
+
+	mini := issueKey(t, ctx, "mini")
+	assertKeyCheck(t, ctx, mini, "wrong", "default", challenge.ProfileMismatch)
+
+	key = issueKey(t, ctx, "default")
+	slot := "captcha:k:" + key
+	record := cachedRecord[challenge.Record](t, ctx, slot)
+	expired := record
+	expired.Deadline = date.Now(ctx).UnixMilli()
+	if err := cache.From(ctx).Put(ctx, slot, expired, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	assertKeyCheck(t, ctx, key, "wrong", "default", challenge.Expired)
+	if err := cache.From(ctx).Put(ctx, slot, "bad record", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pkg.CheckKeyed(ctx, key, "wrong", "default"); err == nil || !strings.Contains(err.Error(), "decoding a record") {
+		t.Fatalf("check returned %v, want a record decode error", err)
+	}
+	if err := cache.From(ctx).Put(ctx, slot, record, 2*time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	assertKeyCheck(t, ctx, key, "wrong", "default", challenge.Wrong)
+
+	// A full bucket refuses even a check that would find a corrupt record.
+	corrupt := issueKey(t, ctx, "default")
+	if err := cache.From(ctx).Put(ctx, "captcha:k:"+corrupt, "bad record", time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pkg.CheckKeyed(ctx, corrupt, "wrong", "default"); !errors.Is(err, captcha.ErrTooManyFailures) {
+		t.Fatalf("check returned %v, want ErrTooManyFailures before the record read", err)
+	}
+	app.Travel(time.Minute)
+	assertKeyCheck(t, ctx, key, "wrong", "default", challenge.Exhausted)
+	fresh := issueKey(t, ctx, "default")
+	assertKeyCheck(t, ctx, fresh, "wrong", "default", challenge.Wrong)
 }
 
 func TestProductionWarnsAboutProcessLocalThrottles(t *testing.T) {

@@ -56,3 +56,18 @@ func TestAlphabetLimits(t *testing.T) {
 		}
 	}
 }
+
+func TestAlphabetRejectsReplacementCharacter(t *testing.T) {
+	cfg := defaultConfig()
+	cfg.Characters = []string{"a\uFFFD"}
+	profile := cfg.Profiles["mini"]
+	profile.Characters = []string{"\uFFFDb"}
+	cfg.Profiles["mini"] = profile
+
+	err := cfg.validate()
+	if err == nil ||
+		!strings.Contains(err.Error(), "global Characters contains the Unicode replacement character (U+FFFD)") ||
+		!strings.Contains(err.Error(), `profile "mini": Characters contains the Unicode replacement character (U+FFFD)`) {
+		t.Fatalf("want replacement character errors for the global and mini alphabets, got %v", err)
+	}
+}

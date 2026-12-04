@@ -34,9 +34,9 @@ func postgresURL(t *testing.T) string {
 
 // dbApp builds an application whose challenges live in the database cache at
 // url. Several apps built with the same url and key act as several processes.
-func dbApp(t *testing.T, url, appKey string) (*laraveltest.Client, *captchatest.Recorder) {
+func dbApp(t *testing.T, url, appKey string, changes ...func(*captcha.Config)) (*laraveltest.Client, *captchatest.Recorder) {
 	t.Helper()
-	pkg := newTestCaptcha()
+	pkg := newTestCaptcha(changes...)
 	rec := captchatest.Record(pkg)
 	client := laraveltest.New(t, laravel.Options{
 		Drivers:  []db.Driver{sqlite.Driver, postgres.Driver},

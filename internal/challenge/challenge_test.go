@@ -56,11 +56,33 @@ func TestNormalize(t *testing.T) {
 		{" x ", false, " x ", true}, // only ASCII whitespace is trimmed
 		{strings.Repeat("a", 256), false, strings.Repeat("a", 256), true},
 		{strings.Repeat("a", 257), false, "", false},
+		{"abc\xff", false, "", false},
+		{"abc\uFFFD", false, "", false},
 	}
 	for _, c := range cases {
 		got, ok := Normalize(c.in, c.sensitive)
 		if got != c.want || ok != c.ok {
 			t.Errorf("Normalize(%q, %v) = %q, %v; want %q, %v", c.in, c.sensitive, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestCreateRejectsMalformedAnswers(t *testing.T) {
+	for _, tc := range []struct {
+		answer, reason string
+	}{
+		{"abc\xff", "invalid UTF-8"},
+		{"abc\uFFFD", "U+FFFD"},
+	} {
+		ctx, s := context.Background(), memoryStore()
+		_, err := Create(ctx, s, func(string) string { return "k" }, appKey, Issue{
+			Mode: Keyed, Profile: "default", Answer: tc.answer, Lifetime: time.Minute,
+		}, time.Now())
+		if err == nil || !strings.Contains(err.Error(), tc.reason) {
+			t.Errorf("Create with %q returned %v, want an error about %s", tc.answer, err, tc.reason)
+		}
+		if raw, err := s.Get(ctx, "k"); raw != nil || err != nil {
+			t.Fatalf("Create with %q wrote a record: %q, %v", tc.answer, raw, err)
 		}
 	}
 }
@@ -259,5 +281,39 @@ func TestTooLongAnswerCounts(t *testing.T) {
 	issue(t, s, "k", Issue{Mode: Keyed, Profile: "default", Answer: "abc", Max: 2, Lifetime: time.Minute}, now)
 	if v := check(t, s, "k", Expect{Mode: Keyed, Profile: "default"}, strings.Repeat("abc", 100), now); v.Kind != Wrong || v.Remaining != 1 {
 		t.Fatalf("too long: %+v", v)
+	}
+}
+
+func TestMalformedAnswersCountAsWrong(t *testing.T) {
+	s, now := memoryStore(), time.Now()
+	issue(t, s, "k", Issue{Mode: Keyed, Profile: "default", Answer: "abc", Max: 2, Lifetime: time.Minute}, now)
+	for i, input := range []string{"abc\xff", "abc\uFFFD"} {
+		if v := check(t, s, "k", Expect{Mode: Keyed, Profile: "default"}, input, now); v.Kind != Wrong || v.Remaining != 1-i {
+			t.Fatalf("check with %q: %+v", input, v)
+		}
+	}
+}
+
+type cancelAfterSwap struct {
+	Store
+	cancel context.CancelFunc
+}
+
+func (s cancelAfterSwap) CompareAndSwap(ctx context.Context, key string, old, value []byte, ttl time.Duration) (bool, error) {
+	ok, err := s.Store.CompareAndSwap(ctx, key, old, value, ttl)
+	s.cancel()
+
+	return ok, err
+}
+
+func TestCanceledCheckKeepsCommittedWrongAttempt(t *testing.T) {
+	s, now := memoryStore(), time.Now()
+	issue(t, s, "k", Issue{Mode: Keyed, Profile: "default", Answer: "abc", Max: 1, Lifetime: time.Minute}, now)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	want := Expect{Mode: Keyed, Profile: "default"}
+	v, err := Check(ctx, cancelAfterSwap{s, cancel}, "k", [][]byte{appKey}, want, "wrong", clockAt(now))
+	if err != nil || v.Kind != Wrong || v.Remaining != 0 {
+		t.Fatalf("check = %+v, %v; want a committed wrong attempt", v, err)
 	}
 }

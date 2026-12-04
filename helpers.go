@@ -15,7 +15,6 @@ import (
 
 	"go.laravel.com/cache"
 	"go.laravel.com/date"
-	"go.laravel.com/db"
 	"go.laravel.com/rate"
 	"go.laravel.com/str"
 	"go.laravel.com/urls"
@@ -85,7 +84,8 @@ func writeImage(out *strings.Builder, src string, attrs []Attr) {
 func recordIssuance(ctx context.Context, limit int) error {
 	sum := sha256.Sum256([]byte(client(ctx)))
 	key := fmt.Sprintf("captcha:issue:%x", sum[:16])
-	ctx = db.ReadFromWriter(db.TrackWrites(db.Outside(ctx)))
+	ctx, cancel := cacheContext(ctx)
+	defer cancel()
 	for range 100 {
 		old, found, err := cache.Get[[]int64](ctx, key)
 		if err != nil {
