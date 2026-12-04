@@ -90,9 +90,10 @@ See the [guide](docs/index.md): [getting started](docs/getting-started.md),
 
 ## Contributing
 
-Issues and pull requests are welcome, from people and from coding agents alike: bug reports,
-reproductions, PHP behaviour the port gets wrong, docs fixes and features. See
-[CONTRIBUTING.md](CONTRIBUTING.md) for the checks to run.
+Issues and pull requests are welcome, of any size: bug reports, failing test cases, PHP behaviour the port
+gets wrong, docs fixes, new features. Contributions written with AI coding agents are welcome too; please
+say what you checked. Run `scripts/kit ci` before opening a pull request, and see
+[CONTRIBUTING.md](CONTRIBUTING.md). If you aren't sure, open an issue first.
 
 ## Credits
 
