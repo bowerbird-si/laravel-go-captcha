@@ -70,13 +70,19 @@ func createCacheTables(t *testing.T, client *laraveltest.Client) {
 	}
 }
 
-// twoInstancesPassOnce answers one keyed challenge 60 times at once through
-// two application instances that share the store: exactly one passes.
 func twoInstancesPassOnce(t *testing.T, url string) {
+	t.Helper()
 	a, rec := dbApp(t, url, testKey)
 	b, _ := dbApp(t, url, testKey)
 	createCacheTables(t, a)
+	assertTwoInstancesPassOnce(t, a, b, rec)
+}
 
+// assertTwoInstancesPassOnce submits one answer 60 times at once through two
+// application instances on a shared store. It returns the number of store
+// errors, so backends that are expected to answer every check can assert zero.
+func assertTwoInstancesPassOnce(t *testing.T, a, b *laraveltest.Client, rec *captchatest.Recorder) int32 {
+	t.Helper()
 	ch, err := captcha.Issue(a.Context(), "default")
 	if err != nil {
 		t.Fatal(err)
@@ -85,12 +91,14 @@ func twoInstancesPassOnce(t *testing.T, url string) {
 
 	var passed, failedClosed atomic.Int32
 	var wg sync.WaitGroup
+	start := make(chan struct{})
 	for i := range 60 {
 		client := a
 		if i%2 == 1 {
 			client = b
 		}
 		wg.Go(func() {
+			<-start
 			ok, err := captcha.CheckKey(client.Context(), ch.Key, answer, "default")
 			switch {
 			case err != nil:
@@ -100,11 +108,13 @@ func twoInstancesPassOnce(t *testing.T, url string) {
 			}
 		})
 	}
+	close(start)
 	wg.Wait()
 	if passed.Load() != 1 {
 		t.Fatalf("passed %d times (%d failed closed), want exactly once", passed.Load(), failedClosed.Load())
 	}
 	t.Logf("one pass, %d failed closed, the rest refused", failedClosed.Load())
+	return failedClosed.Load()
 }
 
 func TestTwoInstancesPassOnceSQLite(t *testing.T) {
