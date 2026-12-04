@@ -105,6 +105,11 @@ If a Redis primary fails over to a replica that missed that write, or the store 
 backup, an open copy of the challenge can come back. Where that matters, configure the store to keep
 acknowledged writes, or clear the captcha keys after a failover or restore.
 
+**Redis retries.** The Redis client retries a command when the connection drops, even after Redis ran it.
+A retried check still never passes a used challenge: the repeated swap finds the record already changed
+and fails. A retried give-back of the wrong-answer limit can return one extra unit, though. To make the
+limit exact, add `max_retries=-1` to the Redis URL, which turns the client's retries off.
+
 Store operations run outside the caller's database transaction and read from the writer, so a rollback
 can't bring a used challenge back and a lagging replica can't serve an old one. Each operation waits at most
 2 seconds; if the store doesn't answer, the check fails.
