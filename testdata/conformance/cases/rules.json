@@ -139,6 +139,7 @@
                     "value": {
                         "literal": "0"
                     },
+                    "profile": "one",
                     "php": false
                 },
                 {
