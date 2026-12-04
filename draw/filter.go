@@ -13,6 +13,10 @@ func mapRGB(img *image.RGBA, apply func(byte) byte) {
 	}
 }
 
+func invert(img *image.RGBA) {
+	mapRGB(img, func(v byte) byte { return 255 - v })
+}
+
 func contrast(img *image.RGBA, level int) {
 	if level == 0 {
 		return

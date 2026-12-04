@@ -27,16 +27,36 @@ func (s style) drawText(img *image.RGBA, text []string, random *rand.Rand) error
 			rgb := random.Uint32N(1 << 24)
 			ink = color.NRGBA{R: uint8(rgb >> 16), G: uint8(rgb >> 8), B: uint8(rgb), A: 255}
 		}
-		angle := float64(random.IntN(2*s.Angle+1)-s.Angle) * math.Pi / 180
-		outline, err := textOutline(f, &glyphs, entry, fixed.I(size))
-		if err != nil {
+		angle := float64(random.IntN(2*s.Angle+1) - s.Angle)
+		if err := drawGlyph(img, &raster, f, &glyphs, entry, size, lefts[i], top, angle, ink); err != nil {
 			return fmt.Errorf("captcha glyph: %w", err)
-		}
-		if len(outline) > 0 {
-			paintText(img, &raster, outline, lefts[i], top, angle, ink)
 		}
 	}
 
+	return nil
+}
+
+func drawGlyph(img *image.RGBA, raster *vector.Rasterizer, f *sfnt.Font, buf *sfnt.Buffer, entry string, size, left, top int, angle float64, ink color.NRGBA) error {
+	// Intervention converts the configured pixel size to points with a
+	// factor of 0.76. GD renders those points at 96 pixels per inch.
+	ppem := fixed.Int26_6(math.Round(float64(size) * 0.76 * 96 / 72 * 64))
+	outline, err := textOutline(f, buf, entry, ppem)
+	if err != nil || len(outline) == 0 {
+		return err
+	}
+
+	// Intervention aligns the block by the height of the capital T and
+	// preserves each glyph's bearings relative to the baseline.
+	index, err := f.GlyphIndex(buf, 'T')
+	if err != nil {
+		return err
+	}
+	bounds, _, err := f.GlyphBounds(buf, index, ppem, font.HintingNone)
+	if err != nil {
+		return err
+	}
+	capHeight := int(bounds.Max.Y)/64 - int(bounds.Min.Y)/64
+	paintText(img, raster, outline, left, top, capHeight, angle*math.Pi/180, ink)
 	return nil
 }
 
@@ -79,13 +99,16 @@ func textOutline(f *sfnt.Font, buf *sfnt.Buffer, entry string, size fixed.Int26_
 	return outline, nil
 }
 
-func paintText(img *image.RGBA, raster *vector.Rasterizer, segments sfnt.Segments, left, top int, angle float64, ink color.NRGBA) {
-	origin := segments.Bounds().Min
+func paintText(img *image.RGBA, raster *vector.Rasterizer, segments sfnt.Segments, left, top, capHeight int, angle float64, ink color.NRGBA) {
 	sin, cos := math.Sincos(angle)
+	// Rotate the baseline around the top-left anchor, then snap it to the
+	// integer position passed to imagettftext.
+	baselineX := int(float64(left) - float64(capHeight)*math.Round(sin*1e6)/1e6)
+	baselineY := int(float64(top) + float64(capHeight)*math.Round(cos*1e6)/1e6)
 	transform := func(p fixed.Point26_6) (x, y float64) {
-		x = float64(p.X-origin.X) / 64
-		y = float64(p.Y-origin.Y) / 64
-		return float64(left) + x*cos - y*sin, float64(top) + x*sin + y*cos
+		x = float64(p.X) / 64
+		y = float64(p.Y) / 64
+		return float64(baselineX) + x*cos - y*sin, float64(baselineY) + x*sin + y*cos
 	}
 	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
 	for _, segment := range segments {

@@ -109,7 +109,7 @@ func (r renderer) Render(profile string, text []string, seed [32]byte) ([]byte, 
 		sharpen(img, s.Sharpen)
 	}
 	if s.Invert {
-		mapRGB(img, func(v byte) byte { return 255 - v })
+		invert(img)
 	}
 	for range s.Blur {
 		blur(img)

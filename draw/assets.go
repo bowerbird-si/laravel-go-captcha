@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"image"
+	"image/color"
 	_ "image/gif"
 	_ "image/jpeg"
 	_ "image/png"
@@ -14,7 +15,6 @@ import (
 	"strings"
 
 	"github.com/bowerbird-si/laravel-go-captcha/assets"
-	xdraw "golang.org/x/image/draw"
 	"golang.org/x/image/font/sfnt"
 )
 
@@ -196,8 +196,7 @@ func (l *assetLoader) backgroundSet(paths []string, size image.Point) ([]*image.
 			if err != nil {
 				return nil, fmt.Errorf("%q: %w", name, err)
 			}
-			resized = image.NewRGBA(image.Rectangle{Max: size})
-			xdraw.BiLinear.Scale(resized, resized.Bounds(), img, img.Bounds(), xdraw.Src, nil)
+			resized = resizeBackground(img, size)
 			l.resized[key] = resized
 		}
 		backgrounds = append(backgrounds, resized)
@@ -232,4 +231,46 @@ func (l *assetLoader) loadBackground(name string) (image.Image, error) {
 	l.backgrounds[name] = img
 
 	return img, nil
+}
+
+// resizeBackground follows GD's imagecopyresampled area averaging. Each output
+// pixel receives the source pixels it overlaps, weighted by the overlap area.
+// The channels are premultiplied so transparent pixels contribute no colour.
+func resizeBackground(src image.Image, size image.Point) *image.RGBA {
+	bounds := src.Bounds()
+	dst := image.NewRGBA(image.Rectangle{Max: size})
+	sw, sh := int64(bounds.Dx()), int64(bounds.Dy())
+	dw, dh := int64(size.X), int64(size.Y)
+
+	// Measure each axis in units of 1/destination length of a source pixel
+	// so the overlaps are exact integers. Each destination pixel has area
+	// sw*sh in these units. RGBA returns 16-bit channels, so divide by 257
+	// as well to round the average to the nearest 8-bit value.
+	scale := sw * sh * 257
+	for y := range dh {
+		top, bottom := y*sh, (y+1)*sh
+		for x := range dw {
+			left, right := x*sw, (x+1)*sw
+			var r, g, b, a int64
+			for sy := top / dh; sy*dh < bottom; sy++ {
+				height := min(bottom, (sy+1)*dh) - max(top, sy*dh)
+				for sx := left / dw; sx*dw < right; sx++ {
+					width := min(right, (sx+1)*dw) - max(left, sx*dw)
+					area := width * height
+					sr, sg, sb, sa := src.At(bounds.Min.X+int(sx), bounds.Min.Y+int(sy)).RGBA()
+					r += area * int64(sr)
+					g += area * int64(sg)
+					b += area * int64(sb)
+					a += area * int64(sa)
+				}
+			}
+			dst.SetRGBA(int(x), int(y), color.RGBA{
+				R: uint8((r + scale/2) / scale),
+				G: uint8((g + scale/2) / scale),
+				B: uint8((b + scale/2) / scale),
+				A: uint8((a + scale/2) / scale),
+			})
+		}
+	}
+	return dst
 }
