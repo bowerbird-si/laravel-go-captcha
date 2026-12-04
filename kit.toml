@@ -10,6 +10,7 @@ name = "laravel-go-captcha"
 slug = "go-captcha"
 language = "go"
 kind = "port"
+status = "alpha"
 description = "Go port of mews/captcha: a self-hosted image captcha for Laravel for Go, with profiles, session and keyed modes, one-time challenges and validation rules. Community package, not affiliated with Laravel."
 laravel = true
 maintenance = "active"          # active | maintenance | unmaintained
