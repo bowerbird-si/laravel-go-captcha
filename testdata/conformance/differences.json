@@ -1,6 +1,6 @@
 {
   "format_version": 1,
-  "note": "Hand-maintained (the only file in fixtures/ that is). Each entry names a fixture and step where both ports deliberately differ from PHP, the PHP result, the ports' result, the matching row of 'Intended differences' in Captcha: plan, and why.",
+  "note": "Hand-maintained (the only file in fixtures/ that is). Each entry names a fixture and step where both ports deliberately differ from PHP, the PHP result (\"php\"), the ports' result (\"ports\", same type as the fixture value; null where the step has no result in the ports), the matching row of 'Intended differences' in Captcha: plan, and why. step is null for non-case fixtures.",
   "differences": [
     {
       "fixture": "cases/api.json#api_key_plain_bcrypt",
@@ -52,22 +52,10 @@
     },
     {
       "fixture": "cases/session.json#head_issues",
-      "step": 0,
-      "php": {
-        "status": 200
-      },
-      "ports": {
-        "status": 200
-      },
-      "plan_difference": null,
-      "reason": "HEAD answers like GET but issues nothing."
-    },
-    {
-      "fixture": "cases/session.json#head_issues",
       "step": 1,
       "php": true,
       "ports": false,
-      "plan_difference": null,
+      "plan_difference": 22,
       "reason": "HEAD issues nothing, so the session has no challenge."
     },
     {
@@ -116,25 +104,68 @@
     },
     {
       "fixture": "cases/profiles.json#length_zero_errors",
-      "step": null,
-      "php": "route 500",
-      "ports": "boot error",
-      "plan_difference": null,
+      "step": 0,
+      "php": {
+        "status": 500
+      },
+      "ports": {
+        "boot_error": true
+      },
+      "plan_difference": 23,
       "reason": "length must be 1 to 32; the config is rejected at boot instead of failing per request."
     },
     {
       "fixture": "cases/profiles.json#math_length_5_overflows",
       "step": 2,
-      "php": "4 characters outside the image",
-      "ports": "none outside",
+      "php": {
+        "width": 120,
+        "text_length": 9,
+        "lefts": [
+          4,
+          27,
+          50,
+          73,
+          96,
+          120,
+          143,
+          166,
+          189
+        ],
+        "outside": 4
+      },
+      "ports": {
+        "width": 120,
+        "text_length": 9,
+        "lefts": [
+          4,
+          16,
+          29,
+          42,
+          55,
+          68,
+          81,
+          94,
+          107
+        ],
+        "outside": 0
+      },
       "plan_difference": 13,
       "reason": "When the drawn text has more units than length (math), spacing divides by the drawn text length."
     },
     {
       "fixture": "cases/profiles.json#facade_profile_leak",
       "step": 2,
-      "php": "flat's fontColors",
-      "ports": "[] (mini's own)",
+      "php": [
+        "#2c3e50",
+        "#c0392b",
+        "#16a085",
+        "#c0392b",
+        "#8e44ad",
+        "#303f9f",
+        "#f57c00",
+        "#795548"
+      ],
+      "ports": [],
       "plan_difference": 20,
       "reason": "Each profile is resolved fresh; settings never leak from one profile to the next."
     },
@@ -165,8 +196,12 @@
     {
       "fixture": "routes.json#GET /captcha/nope",
       "step": null,
-      "php": "200 with class defaults",
-      "ports": "404",
+      "php": {
+        "status": 200
+      },
+      "ports": {
+        "status": 404
+      },
       "plan_difference": 9,
       "reason": "Unknown profiles are a 404."
     },
@@ -178,14 +213,14 @@
         "key",
         "encrypt"
       ],
-      "ports": "a challenge-id marker only",
+      "ports": null,
       "plan_difference": 3,
       "reason": "The store is the authority; the session holds only a marker."
     },
     {
       "fixture": "routes.json#GET /captcha/api*.key_shape",
       "step": null,
-      "php": "bcrypt or encrypted_bcrypt",
+      "php": "bcrypt_or_encrypted_bcrypt",
       "ports": "id",
       "plan_difference": 1,
       "reason": "Opaque random challenge id."
@@ -193,16 +228,16 @@
     {
       "fixture": "routes.json#GET /captcha/api*",
       "step": null,
-      "php": "web middleware, writes the session",
-      "ports": "no session middleware",
+      "php": "web",
+      "ports": "no_session",
       "plan_difference": 3,
       "reason": "The keyed route neither reads nor writes the session."
     },
     {
       "fixture": "routes.json#*.jpeg_quantization_tables",
       "step": null,
-      "php": "always GD q75",
-      "ports": "follow the profile's quality",
+      "php": "gd_q75",
+      "ports": null,
       "plan_difference": 8,
       "reason": "quality is a documented key; PHP ignores it."
     },
@@ -225,18 +260,58 @@
     {
       "fixture": "helpers.json#img_with_attributes",
       "step": null,
-      "php": "unescaped, onerror kept",
-      "ports": "values escaped, unsafe names dropped, src reserved",
+      "php": "<img src=\"http://localhost/captcha/flat?{random}\" alt=\"a\"b<c\" class=\"x\" onerror=\"alert(1)\">",
+      "ports": "<img src=\"http://localhost/captcha/flat?{random}\" alt=\"a&quot;b&lt;c\" class=\"x\">",
       "plan_difference": 7,
       "reason": "XSS: attribute values are escaped and event-handler attributes are not allowed."
     },
     {
       "fixture": "helpers.json#img_return_type",
       "step": null,
-      "php": "string (escaped again by Blade {{ }})",
-      "ports": "safe HTML",
+      "php": "string",
+      "ports": "safe_html",
       "plan_difference": 7,
       "reason": "The helper returns markup the template engine doesn't escape twice."
+    },
+    {
+      "fixture": "cases/profiles.json#unknown_profile_class_defaults",
+      "step": 1,
+      "php": [
+        120,
+        36,
+        "image/jpeg"
+      ],
+      "ports": null,
+      "plan_difference": 9,
+      "reason": "The request was a 404, so there is no image."
+    },
+    {
+      "fixture": "cases/profiles.json#unknown_profile_class_defaults",
+      "step": 2,
+      "php": {
+        "status": 200
+      },
+      "ports": {
+        "status": 404
+      },
+      "plan_difference": 9,
+      "reason": "Unknown profiles are a 404."
+    },
+    {
+      "fixture": "cases/profiles.json#unknown_profile_class_defaults",
+      "step": 3,
+      "php": 5,
+      "ports": null,
+      "plan_difference": 9,
+      "reason": "Nothing was issued, so there is no answer."
+    },
+    {
+      "fixture": "helpers.json#img_default",
+      "step": null,
+      "php": "<img src=\"http://localhost/captcha/default?{random}\" >",
+      "ports": "<img src=\"http://localhost/captcha/default?{random}\" alt=\"captcha\">",
+      "plan_difference": 7,
+      "reason": "Well-formed output, with a default alt text for screen readers when the caller gives none."
     }
   ]
 }

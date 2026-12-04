@@ -120,6 +120,7 @@
                         "from": "a",
                         "transform": "swapcase"
                     },
+                    "profile": "sens",
                     "php": false
                 }
             ]
@@ -149,6 +150,7 @@
                     "value": {
                         "from": "a"
                     },
+                    "profile": "sens",
                     "php": true
                 }
             ]
@@ -418,6 +420,7 @@
                     "value": {
                         "literal": "0"
                     },
+                    "profile": "one",
                     "php": true
                 }
             ]
@@ -464,6 +467,7 @@
                     "value": {
                         "from": "a"
                     },
+                    "profile": "mathy",
                     "php": true
                 }
             ]

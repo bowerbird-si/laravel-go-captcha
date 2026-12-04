@@ -59,16 +59,6 @@ var notYet = map[string]string{
 	"layout": "drawing (GIN-4542)",
 }
 
-// awaitingFixtures holds port results for steps differences.json doesn't list
-// yet. Each entry is reported to the fixture owner (laravel-rust-captcha);
-// remove it once the fixtures carry it.
-var awaitingFixtures = map[string]string{
-	// After the 404 for an unknown profile there's no image and no answer.
-	"profiles.json#unknown_profile_class_defaults/1": `null`,
-	"profiles.json#unknown_profile_class_defaults/2": `{"status": 404}`,
-	"profiles.json#unknown_profile_class_defaults/3": `null`,
-}
-
 // casesNotYet lists whole cases that need a feature still to come.
 var casesNotYet = map[string]string{
 	"profiles.json#profile_fonts_list": "fonts in a profile (drawing, GIN-4542)",
@@ -80,23 +70,14 @@ func TestPHPCases(t *testing.T) {
 	}
 	readFixture(t, "differences.json", &diffs)
 	ports := map[string]json.RawMessage{}
-	wholeCase := map[string]difference{}
 	for _, d := range diffs.Differences {
 		if !strings.HasPrefix(d.Fixture, "cases/") {
 			continue
 		}
 		if d.Step == nil {
-			wholeCase[strings.TrimPrefix(d.Fixture, "cases/")] = d
-
-			continue
+			t.Fatalf("%s: a case difference needs a step", d.Fixture)
 		}
 		ports[fmt.Sprintf("%s/%d", strings.TrimPrefix(d.Fixture, "cases/"), *d.Step)] = d.Ports
-	}
-	for step, v := range awaitingFixtures {
-		if _, ok := ports[step]; ok {
-			t.Errorf("%s: differences.json has it now; remove it from awaitingFixtures", step)
-		}
-		ports[step] = json.RawMessage(v)
 	}
 
 	files, _ := filepath.Glob("testdata/conformance/cases/*.json")
@@ -112,10 +93,12 @@ func TestPHPCases(t *testing.T) {
 				if why, ok := casesNotYet[ref]; ok {
 					t.Skip("not yet: " + why)
 				}
-				if d, ok := wholeCase[ref]; ok {
-					runWholeCaseDifference(t, c, d)
+				for i := range c.Steps {
+					if p, ok := ports[fmt.Sprintf("%s/%d", ref, i)]; ok && sameJSON(t, map[string]bool{"boot_error": true}, p) {
+						assertBootError(t, c)
 
-					return
+						return
+					}
 				}
 				r := newCaseRun(t, c)
 				for i, step := range c.Steps {
@@ -128,7 +111,7 @@ func TestPHPCases(t *testing.T) {
 					}
 					want := step["php"]
 					if p, ok := ports[fmt.Sprintf("%s/%d", ref, i)]; ok {
-						want = portsValue(p, want)
+						want = p
 					}
 					got := r.step(i, op, step)
 					if !sameJSON(t, got, want) {
@@ -140,26 +123,9 @@ func TestPHPCases(t *testing.T) {
 	}
 }
 
-// portsValue reads a ports result. Most are JSON values of the same type as
-// PHP's; a few are a value followed by a note in parentheses.
-func portsValue(p, php json.RawMessage) json.RawMessage {
-	var s string
-	if json.Unmarshal(p, &s) != nil || json.Valid([]byte(s)) && len(php) > 0 && php[0] == '"' {
-		return p
-	}
-	if head, _, ok := strings.Cut(s, " ("); ok && json.Valid([]byte(head)) {
-		return json.RawMessage(head)
-	}
-
-	return p
-}
-
-func runWholeCaseDifference(t *testing.T, c caseSpec, d difference) {
-	var want string
-	_ = json.Unmarshal(d.Ports, &want)
-	if want != "boot error" {
-		t.Fatalf("unknown whole-case difference %q", want)
-	}
+// assertBootError checks that the case's settings stop the application at
+// startup, where PHP failed each request instead.
+func assertBootError(t *testing.T, c caseSpec) {
 	pkg := captcha.New(func(cfg *captcha.Config) { applyProfiles(t, cfg, c.Config) })
 	_, err := laravel.New(laravel.Options{
 		Packages: []laravel.Package{pkg},
@@ -220,20 +186,13 @@ type caseRun struct {
 	keys    map[string]string
 	last    *webtest.Response
 	facade  string
-	// own names the profiles the case configures itself. A PHP check has no
-	// profile; a port's check means "default" unless it names one, so a check
-	// after issuing one of the case's own profiles names that profile.
-	own     map[string]bool
-	profile string
 }
 
-// checkProfile is the profile a port's check names for this step.
+// checkProfile is the profile a port's check names: the step's "profile",
+// which PHP ignores, or "default".
 func (r *caseRun) checkProfile(s map[string]json.RawMessage) string {
 	if raw, ok := s["profile"]; ok {
 		return r.str(raw, "profile")
-	}
-	if r.own[r.profile] {
-		return r.profile
 	}
 
 	return "default"
@@ -294,12 +253,7 @@ func newCaseRun(t *testing.T, c caseSpec) *caseRun {
 	if disable {
 		env["CAPTCHA_DISABLE"] = "true"
 	}
-	r := &caseRun{t: t, pkg: pkg, rec: captchatest.Record(pkg), answers: map[string]string{}, keys: map[string]string{}, own: map[string]bool{}}
-	for key := range c.Config {
-		if name, ok := strings.CutPrefix(key, "captcha."); ok && name != "disable" {
-			r.own[name] = true
-		}
-	}
+	r := &caseRun{t: t, pkg: pkg, rec: captchatest.Record(pkg), answers: map[string]string{}, keys: map[string]string{}}
 	r.client = laraveltest.New(t, laravel.Options{
 		Packages: []laravel.Package{pkg},
 		Routes: laravel.Routes{
@@ -412,7 +366,6 @@ func (r *caseRun) step(i int, op string, s map[string]json.RawMessage) any {
 			}
 		} else {
 			r.last = r.client.Get("/captcha/" + profile)
-			r.profile = profile
 			if r.last.Status == http.StatusOK {
 				r.answers[as] = r.rec.Answer(t, profile)
 			}
