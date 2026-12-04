@@ -3,7 +3,9 @@ package captcha
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"runtime"
 	"slices"
 	"time"
 	"unicode/utf8"
@@ -57,6 +59,9 @@ type Profile struct {
 	// FontColors, when set, is the palette for characters; otherwise each
 	// character gets a random colour.
 	FontColors []string
+	// Fonts and Backgrounds replace PHP's enumerated asset lists per profile.
+	// Nil inherits the corresponding Config list.
+	Fonts, Backgrounds []string
 	// TextLeftPadding and MarginTop place the characters; MarginTop 0 means
 	// Height / Length.
 	TextLeftPadding int
@@ -135,6 +140,15 @@ type Config struct {
 	Characters []string
 	// Profiles are the named captcha styles; "default" must exist.
 	Profiles map[string]Profile
+	// Fonts and Backgrounds replace PHP's fontsDirectory and bgsDirectory.
+	// Each path may name a file or directory. Nil selects bundled assets.
+	Fonts, Backgrounds []string
+	// AssetFS supplies PHP's asset paths from a filesystem such as embed.FS.
+	// Nil reads local paths. "{assets}/" always refers to bundled assets.
+	AssetFS fs.FS
+	// RenderConcurrency caps simultaneous calls to PHP's Captcha::create
+	// equivalent. Zero uses GOMAXPROCS.
+	RenderConcurrency int
 	// Store names the cache store for challenges, or "" for the application's
 	// default. CAPTCHA_STORE sets it. It must be shared between processes.
 	Store string
@@ -191,6 +205,9 @@ func (c Config) validate() error {
 	if c.Field == "" || c.KeyField == "" || c.Field == c.KeyField {
 		errs = append(errs, errors.New("captcha: Field and KeyField must be set and differ"))
 	}
+	if c.RenderConcurrency < 0 {
+		errs = append(errs, errors.New("captcha: RenderConcurrency can't be negative"))
+	}
 	for _, name := range slices.Sorted(maps.Keys(c.Profiles)) {
 		if err := c.Profiles[name].validate(name); err != nil {
 			errs = append(errs, err)
@@ -205,21 +222,9 @@ func (p Profile) validate(name string) error {
 		return fmt.Errorf("captcha: profile name %q: use letters, digits, '-' and '_', and not \"api\"", name)
 	}
 	var errs []error
-	within := func(field string, v, lo, hi int) {
-		if v < lo || v > hi {
-			errs = append(errs, fmt.Errorf("captcha: profile %q: %s is %d; it must be from %d to %d", name, field, v, lo, hi))
-		}
+	if err := p.drawing().Validate(); err != nil {
+		errs = append(errs, fmt.Errorf("captcha: profile %q: %w", name, err))
 	}
-	within("Length", p.Length, 1, 32)
-	within("Width", p.Width, 1, 1000)
-	within("Height", p.Height, 16, 400)
-	within("Quality", p.Quality, 1, 100)
-	within("Lines", p.Lines, 0, 100)
-	within("LineWidth", p.LineWidth, 1, 20)
-	within("Angle", p.Angle, 0, 180)
-	within("Contrast", p.Contrast, -100, 100)
-	within("Sharpen", p.Sharpen, 0, 100)
-	within("Blur", p.Blur, 0, 10)
 	if p.Attempts < 0 {
 		errs = append(errs, fmt.Errorf("captcha: profile %q: Attempts can't be negative", name))
 	}
@@ -256,4 +261,11 @@ func validProfileName(name string) bool {
 	}
 
 	return len(name) <= 64
+}
+
+func (c Config) renderLimit() int {
+	if c.RenderConcurrency == 0 {
+		return runtime.GOMAXPROCS(0)
+	}
+	return c.RenderConcurrency
 }

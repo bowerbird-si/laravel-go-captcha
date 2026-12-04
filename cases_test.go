@@ -24,7 +24,9 @@ import (
 	"go.laravel.com/webtest"
 
 	captcha "github.com/bowerbird-si/laravel-go-captcha"
+	"github.com/bowerbird-si/laravel-go-captcha/assets"
 	"github.com/bowerbird-si/laravel-go-captcha/captchatest"
+	"github.com/bowerbird-si/laravel-go-captcha/draw"
 )
 
 // The PHP scenarios in testdata/conformance/cases run against the Go port.
@@ -53,17 +55,6 @@ type difference struct {
 	Ports   json.RawMessage `json:"ports"`
 }
 
-// notYet lists the ops the Go port can't run yet, with the milestone that
-// adds them. The test fails when an op shows up that is neither run nor here.
-var notYet = map[string]string{
-	"layout": "drawing (GIN-4542)",
-}
-
-// casesNotYet lists whole cases that need a feature still to come.
-var casesNotYet = map[string]string{
-	"profiles.json#profile_fonts_list": "fonts in a profile (drawing, GIN-4542)",
-}
-
 func TestPHPCases(t *testing.T) {
 	var diffs struct {
 		Differences []difference `json:"differences"`
@@ -90,9 +81,6 @@ func TestPHPCases(t *testing.T) {
 		for _, c := range f.Cases {
 			ref := filepath.Base(file) + "#" + c.ID
 			t.Run(f.Group+"/"+c.ID, func(t *testing.T) {
-				if why, ok := casesNotYet[ref]; ok {
-					t.Skip("not yet: " + why)
-				}
 				for i := range c.Steps {
 					if p, ok := ports[fmt.Sprintf("%s/%d", ref, i)]; ok && sameJSON(t, map[string]bool{"boot_error": true}, p) {
 						assertBootError(t, c)
@@ -104,11 +92,6 @@ func TestPHPCases(t *testing.T) {
 				for i, step := range c.Steps {
 					var op string
 					_ = json.Unmarshal(step["op"], &op)
-					if why, ok := notYet[op]; ok {
-						t.Logf("step %d (%s): not yet, %s", i, op, why)
-
-						continue
-					}
 					want := step["php"]
 					if p, ok := ports[fmt.Sprintf("%s/%d", ref, i)]; ok {
 						want = p
@@ -126,7 +109,7 @@ func TestPHPCases(t *testing.T) {
 // assertBootError checks that the case's settings stop the application at
 // startup, where PHP failed each request instead.
 func assertBootError(t *testing.T, c caseSpec) {
-	pkg := captcha.New(func(cfg *captcha.Config) { applyProfiles(t, cfg, c.Config) })
+	pkg := newTestCaptcha(func(cfg *captcha.Config) { applyProfiles(t, cfg, c.Config) })
 	_, err := laravel.New(laravel.Options{
 		Packages: []laravel.Package{pkg},
 		Env:      config.NewEnv(map[string]string{"APP_KEY": testKey, "CACHE_STORE": "memory", "CAPTCHA_SINGLE_PROCESS": "true"}),
@@ -158,6 +141,17 @@ func applyProfiles(t *testing.T, cfg *captcha.Config, conf map[string]json.RawMe
 				_ = json.Unmarshal(v, &p.Sensitive)
 			case "math":
 				_ = json.Unmarshal(v, &p.Math)
+			case "fonts":
+				if err := json.Unmarshal(v, &p.Fonts); err != nil {
+					t.Fatal(err)
+				}
+				if assets.FS() == nil {
+					for i, path := range p.Fonts {
+						p.Fonts[i] = strings.Replace(path, "{assets}/", "assets/", 1)
+					}
+				}
+			case "fontsDirectory":
+				// PHP enumerates the default directory before applying the profile.
 			case "characters":
 				var s string
 				if json.Unmarshal(v, &s) == nil {
@@ -233,7 +227,7 @@ func newCaseRun(t *testing.T, c caseSpec) *caseRun {
 	for key := range c.BootConfig {
 		disable = disable || key == "captcha.disable"
 	}
-	pkg := captcha.New(func(cfg *captcha.Config) {
+	pkg := newTestCaptcha(func(cfg *captcha.Config) {
 		applyProfiles(t, cfg, c.Config)
 		if c.Fork {
 			// The ports' counterpart of the retry fork: a profile that allows
@@ -350,6 +344,25 @@ func (r *caseRun) value(raw json.RawMessage) (string, bool) {
 func (r *caseRun) step(i int, op string, s map[string]json.RawMessage) any {
 	t := r.t
 	switch op {
+	case "layout":
+		name := r.str(s["profile"], "profile")
+		p := r.pkg.Config().Profiles[name]
+		n := p.Length
+		if p.Math {
+			// Both operands have fixed digit counts in PHP's expression.
+			n = len("10 + 1 = ")
+		}
+		lefts, _ := draw.Layout(draw.Profile{
+			Width: p.Width, Height: p.Height, Length: p.Length,
+			TextLeftPadding: p.TextLeftPadding, MarginTop: p.MarginTop,
+		}, n)
+		outside := 0
+		for _, x := range lefts {
+			if x < 0 || x >= p.Width {
+				outside++
+			}
+		}
+		return map[string]any{"width": p.Width, "text_length": n, "lefts": lefts, "outside": outside}
 	case "issue":
 		via, profile, as := r.str(s["via"], "via"), r.str(s["profile"], "profile"), r.str(s["as"], "as")
 		if via == "api" {

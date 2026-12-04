@@ -1,15 +1,12 @@
 package captcha
 
 import (
-	"bytes"
-	"image"
-	"image/color"
-	"image/draw"
-	"image/jpeg"
+	"context"
+	"crypto/rand"
+	"errors"
+	"time"
 
-	"golang.org/x/image/font"
-	"golang.org/x/image/font/basicfont"
-	"golang.org/x/image/math/fixed"
+	"github.com/bowerbird-si/laravel-go-captcha/draw"
 )
 
 // Renderer draws a challenge's characters as a JPEG. Applications may swap
@@ -18,24 +15,52 @@ type Renderer interface {
 	Render(p Profile, text []string) ([]byte, error)
 }
 
-// plainRenderer is the stand-in renderer of the challenge core milestone:
-// the characters on a white background. The drawing milestone replaces it
-// with the full pipeline.
-type plainRenderer struct{}
+// ErrRendererBusy means PHP's Captcha::create equivalent could not start an
+// image within the render queue's short wait.
+var ErrRendererBusy = errors.New("captcha: image renderer is busy")
 
-func (plainRenderer) Render(p Profile, text []string) ([]byte, error) {
-	img := image.NewRGBA(image.Rect(0, 0, p.Width, p.Height))
-	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
-	d := font.Drawer{Dst: img, Src: image.NewUniform(color.Black), Face: basicfont.Face7x13}
-	for i, c := range text {
-		x := p.TextLeftPadding + i*(p.Width-p.TextLeftPadding)/len(text)
-		d.Dot = fixed.P(x, p.Height/2+5)
-		d.DrawString(c)
+const renderWait = 50 * time.Millisecond
+
+func (p Profile) drawing() draw.Profile {
+	return draw.Profile{
+		Width: p.Width, Height: p.Height, Length: p.Length, Quality: p.Quality,
+		TextLeftPadding: p.TextLeftPadding, MarginTop: p.MarginTop,
+		Angle: p.Angle, Lines: p.Lines, LineWidth: p.LineWidth,
+		Contrast: p.Contrast, Sharpen: p.Sharpen, Blur: p.Blur,
+		Invert: p.Invert, BgImage: p.BgImage, BgColor: p.BgColor, LineColor: p.LineColor,
+		FontColors: p.FontColors, Fonts: p.Fonts, Backgrounds: p.Backgrounds,
 	}
-	var out bytes.Buffer
-	if err := jpeg.Encode(&out, img, &jpeg.Options{Quality: p.Quality}); err != nil {
+}
+
+func prepareRenderer(cfg Config) (draw.Renderer, error) {
+	profiles := make(map[string]draw.Profile, len(cfg.Profiles))
+	for name, p := range cfg.Profiles {
+		profiles[name] = p.drawing()
+	}
+
+	return draw.New(profiles, draw.Assets{FS: cfg.AssetFS, Fonts: cfg.Fonts, Backgrounds: cfg.Backgrounds})
+}
+
+func (c *Captcha) render(ctx context.Context, name string, p Profile, text []string) ([]byte, error) {
+	timer := time.NewTimer(renderWait)
+	defer timer.Stop()
+	slots := c.renderSlots
+	select {
+	case slots <- struct{}{}:
+		defer func() { <-slots }()
+	case <-timer.C:
+		return nil, ErrRendererBusy
+	case <-ctx.Done():
+		return nil, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	if c.renderer != nil {
+		return c.renderer.Render(p, text)
+	}
 
-	return out.Bytes(), nil
+	var seed [32]byte
+	rand.Read(seed[:])
+	return c.drawing.Render(name, text, seed)
 }

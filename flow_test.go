@@ -46,7 +46,7 @@ func (f *KeyedForm) Rules() validation.Rules {
 
 func newApp(t *testing.T, with ...laraveltest.Option) (*laraveltest.Client, *captchatest.Recorder) {
 	t.Helper()
-	pkg := captcha.New(func(cfg *captcha.Config) {
+	pkg := newTestCaptcha(func(cfg *captcha.Config) {
 		contact := captcha.Defaults()
 		contact.Length, contact.Width, contact.Height = 5, 180, 54
 		cfg.Profiles["contact"] = contact

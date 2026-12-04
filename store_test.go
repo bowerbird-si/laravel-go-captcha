@@ -36,7 +36,7 @@ func postgresURL(t *testing.T) string {
 // url. Several apps built with the same url and key act as several processes.
 func dbApp(t *testing.T, url, appKey string) (*laraveltest.Client, *captchatest.Recorder) {
 	t.Helper()
-	pkg := captcha.New()
+	pkg := newTestCaptcha()
 	rec := captchatest.Record(pkg)
 	client := laraveltest.New(t, laravel.Options{
 		Drivers:  []db.Driver{sqlite.Driver, postgres.Driver},
