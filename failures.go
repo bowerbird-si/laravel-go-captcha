@@ -3,6 +3,7 @@ package captcha
 import (
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -34,14 +35,22 @@ func (c *Captcha) withFailureReservation(ctx context.Context, profile string, ch
 		return Verdict{}, err
 	}
 
-	refund := func() {
-		// A canceled check still owes its reservation back. Increment on
+	refunded := false
+	refund := func() error {
+		if refunded {
+			return nil
+		}
+		// The decrement can commit even when it returns an error.
+		refunded = true
+		// A canceled check can still owe its reservation back. Increment on
 		// a missing key does nothing, so a refund can't recreate a window.
 		refundCtx, cancel := cacheContext(context.WithoutCancel(ctx))
 		defer cancel()
-		if _, _, err := ch.Increment(refundCtx, key, -1); err != nil {
+		_, _, err := ch.Increment(refundCtx, key, -1)
+		if err != nil {
 			slog.WarnContext(ctx, "captcha: could not return a failure quota reservation", "profile", profile, "error", err)
 		}
+		return err
 	}
 	if total > int64(c.cfg.Failures) {
 		refund()
@@ -49,8 +58,10 @@ func (c *Captcha) withFailureReservation(ctx context.Context, profile string, ch
 	}
 
 	v, err := check()
-	if err != nil || v.Kind != challenge.Wrong {
-		refund()
+	if _, uncertain := errors.AsType[*challenge.SwapError](err); !uncertain && v.Kind != Wrong {
+		if refundErr := refund(); refundErr != nil && err == nil && v.Kind == Passed {
+			return Verdict{}, refundErr
+		}
 	}
 
 	return v, err

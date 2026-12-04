@@ -45,7 +45,7 @@ func TestConcurrentFailureLimitRedis(t *testing.T) {
 	env := redisEnv(t)
 	makeApp := func() *laraveltest.Client {
 		return laraveltest.New(t, laravel.Options{
-			Packages: []laravel.Package{newTestCaptcha(unlimitedMath)},
+			Packages: []laravel.Package{newTestCaptcha(unlimitedProfile)},
 		}, env)
 	}
 	a, b := makeApp(), makeApp()

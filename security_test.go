@@ -41,7 +41,7 @@ func issueKey(t *testing.T, ctx context.Context, profile string) string {
 	return ch.Key
 }
 
-func assertKeyCheck(t *testing.T, ctx context.Context, key, answer, profile string, want challenge.Kind) {
+func assertKeyCheck(t *testing.T, ctx context.Context, key, answer, profile string, want captcha.Kind) {
 	t.Helper()
 	v, err := captcha.From(ctx).CheckKeyed(ctx, key, answer, profile)
 	if err != nil || v.Kind != want {
@@ -74,12 +74,12 @@ func (s *interruptedStore) CompareAndSwap(ctx context.Context, key string, old, 
 }
 
 func TestInterruptedCheckFailsClosed(t *testing.T) {
-	for _, want := range []error{context.Canceled, challenge.ErrContended} {
+	for _, want := range []error{context.Canceled, captcha.ErrContended} {
 		t.Run(want.Error(), func(t *testing.T) {
 			store := &interruptedStore{Store: cache.NewMemoryStore()}
 			pkg := newTestCaptcha(func(c *captcha.Config) {
 				c.Throttle, c.Failures = 0, 0
-				c.SingleProcess = true
+				c.TrustStore = true
 			})
 			rec := captchatest.Record(pkg)
 			var key, answer string
@@ -121,8 +121,8 @@ func TestInterruptedCheckFailsClosed(t *testing.T) {
 				t.Fatalf("swap calls = %d, want %d", store.swaps, wantSwaps)
 			}
 			store.loseSwaps = false
-			assertKeyCheck(t, client.Context(), key, answer, "default", challenge.Passed)
-			assertKeyCheck(t, client.Context(), key, answer, "default", challenge.Missing)
+			assertKeyCheck(t, client.Context(), key, answer, "default", captcha.Passed)
+			assertKeyCheck(t, client.Context(), key, answer, "default", captcha.Missing)
 		})
 	}
 }
@@ -131,10 +131,10 @@ func TestCheckAtDeadline(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
 		offset time.Duration
-		want   challenge.Kind
+		want   captcha.Kind
 	}{
-		{"one_millisecond_before", -time.Millisecond, challenge.Passed},
-		{"at_exact_deadline", 0, challenge.Expired},
+		{"one_millisecond_before", -time.Millisecond, captcha.Passed},
+		{"at_exact_deadline", 0, captcha.Expired},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client, rec := newApp(t)
@@ -160,7 +160,7 @@ func TestKeyedBindingDoesNotConsume(t *testing.T) {
 	ctx := client.Context()
 	key := issueKey(t, ctx, "mini")
 	answer := rec.AnswerFor(t, key)
-	assertKeyCheck(t, ctx, key, answer, "default", challenge.ProfileMismatch)
+	assertKeyCheck(t, ctx, key, answer, "default", captcha.ProfileMismatch)
 
 	slot := "captcha:k:" + key
 	ch := cachedRecord[challenge.Record](t, ctx, slot)
@@ -173,7 +173,7 @@ func TestKeyedBindingDoesNotConsume(t *testing.T) {
 	}
 	// Deliberately place the session record where keyed lookup will find
 	// it. Separate key namespaces would otherwise hide a missing mode check.
-	assertKeyCheck(t, ctx, key, answer, "mini", challenge.Missing)
+	assertKeyCheck(t, ctx, key, answer, "mini", captcha.Missing)
 	got := cachedRecord[challenge.Record](t, ctx, slot)
 	if got.State != challenge.StateOpen || got.Used != 0 {
 		t.Fatalf("mismatched check changed the record to %v after %d attempts", got.State, got.Used)
@@ -182,7 +182,14 @@ func TestKeyedBindingDoesNotConsume(t *testing.T) {
 	if err := cache.From(ctx).Put(ctx, slot, ch, time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	assertKeyCheck(t, ctx, key, answer, "mini", challenge.Passed)
+	otherKey := issueKey(t, ctx, "mini")
+	if err := cache.From(ctx).Put(ctx, "captcha:k:"+otherKey, ch, time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if v, err := captcha.From(ctx).CheckKeyed(ctx, otherKey, answer, "mini"); err == nil || v.Kind == captcha.Passed {
+		t.Fatalf("check under a different key = %+v, %v", v, err)
+	}
+	assertKeyCheck(t, ctx, key, answer, "mini", captcha.Passed)
 }
 
 func cachedRecord[T any](t *testing.T, ctx context.Context, key string) T {
@@ -370,10 +377,16 @@ func assertNoCaptchaMaterial(t *testing.T, where, value, answer string, verifier
 }
 
 func TestDefaultFailureLimitOnUnlimitedMath(t *testing.T) {
+	t.Run("math requires a low attempt limit", assertMathProfileRequiresOneToThreeAttempts)
+	t.Run("unlimited text still uses the failure quota", assertDefaultFailureLimitOnUnlimitedProfile)
+}
+
+func assertDefaultFailureLimitOnUnlimitedProfile(t *testing.T) {
+	t.Helper()
 	pkg := newTestCaptcha(func(c *captcha.Config) {
 		c.SingleProcess = true
 		p := captcha.Defaults()
-		p.Math, p.Attempts, p.Expire = true, captcha.Unlimited, 2*time.Minute
+		p.Attempts, p.Expire = captcha.Unlimited, 2*time.Minute
 		c.Profiles["default"] = p
 	})
 	rec := captchatest.Record(pkg)
@@ -384,43 +397,35 @@ func TestDefaultFailureLimitOnUnlimitedMath(t *testing.T) {
 	key := issueKey(t, client.Context(), "default")
 	answer := rec.AnswerFor(t, key)
 
-	// Choose a search order where the answer is last, so this test always
-	// exercises the limit rather than depending on which sum was generated.
-	var guesses []string
-	for sum := 11; sum <= 39; sum++ {
-		if guess := fmt.Sprint(sum); guess != answer {
-			guesses = append(guesses, guess)
-		}
+	const (
+		guess   = "incorrect-answer"
+		wrong   = "The captcha is incorrect."
+		limited = "Too many wrong answers. Please try again in a minute."
+	)
+	for range 10 {
+		submitKeyed(client, key, guess).AssertUnprocessable().AssertInvalidMessage("captcha", wrong)
 	}
-	if len(guesses) != 28 {
-		t.Fatal("recorded answer is outside the math profile's 29 possible sums")
-	}
-	const limited = "Too many wrong answers. Please try again in a minute."
-	for i, guess := range append(guesses, answer) {
-		want := "The captcha is incorrect."
-		if i >= 10 {
-			want = limited
-		}
-		submitKeyed(client, key, guess).AssertUnprocessable().AssertInvalidMessage("captcha", want)
+	for _, rejected := range []string{guess, answer} {
+		submitKeyed(client, key, rejected).AssertUnprocessable().AssertInvalidMessage("captcha", limited)
 	}
 
 	// A different client can still make a first guess without inheriting
 	// the attacker's bucket, even though both target the same challenge.
-	submitKeyed(client.WithIP("192.0.2.2"), key, guesses[0]).AssertUnprocessable().
+	submitKeyed(client.WithIP("192.0.2.2"), key, guess).AssertUnprocessable().
 		AssertInvalidMessage("captcha", "The captcha is incorrect.")
 	client.Travel(time.Minute)
 	submitKeyed(client, key, answer).AssertOK()
 }
 
-func unlimitedMath(c *captcha.Config) {
+func unlimitedProfile(c *captcha.Config) {
 	c.Failures = 10
 	p := captcha.Defaults()
-	p.Math, p.Attempts, p.Expire = true, captcha.Unlimited, 2*time.Minute
+	p.Attempts, p.Expire = captcha.Unlimited, 2*time.Minute
 	c.Profiles["default"] = p
 }
 
 func TestConcurrentFailureLimitMemory(t *testing.T) {
-	pkg := newTestCaptcha(unlimitedMath, func(c *captcha.Config) {
+	pkg := newTestCaptcha(unlimitedProfile, func(c *captcha.Config) {
 		c.SingleProcess = true
 	})
 	app := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{pkg}}).Freeze()
@@ -429,8 +434,8 @@ func TestConcurrentFailureLimitMemory(t *testing.T) {
 
 func TestConcurrentFailureLimitPostgres(t *testing.T) {
 	url := postgresURL(t)
-	a, _ := dbApp(t, url, testKey, unlimitedMath)
-	b, _ := dbApp(t, url, testKey, unlimitedMath)
+	a, _ := dbApp(t, url, testKey, unlimitedProfile)
+	b, _ := dbApp(t, url, testKey, unlimitedProfile)
 	createCacheTables(t, a)
 	// This scratch table still takes real row locks. Skip WAL flushes so
 	// unrelated disk writes can't consume the cache operation's deadline.
@@ -459,7 +464,7 @@ func assertConcurrentFailureLimit(t *testing.T, a, b *laraveltest.Client) {
 			<-start
 			v, err := captcha.From(ctx).CheckKeyed(ctx, key, "wrong", "default")
 			switch {
-			case err == nil && v.Kind == challenge.Wrong:
+			case err == nil && v.Kind == captcha.Wrong:
 				wrong.Add(1)
 			case errors.Is(err, captcha.ErrTooManyFailures):
 				throttled.Add(1)
@@ -494,12 +499,12 @@ func TestNonWrongChecksReturnFailureQuota(t *testing.T) {
 	app := laraveltest.New(t, laravel.Options{Packages: []laravel.Package{pkg}}).Freeze()
 	ctx := app.Context()
 	key := issueKey(t, ctx, "default")
-	assertKeyCheck(t, ctx, key, answers.AnswerFor(t, key), "default", challenge.Passed)
-	assertKeyCheck(t, ctx, key, "wrong", "default", challenge.Missing)
-	assertKeyCheck(t, ctx, "invalid key", "wrong", "default", challenge.Missing)
+	assertKeyCheck(t, ctx, key, answers.AnswerFor(t, key), "default", captcha.Passed)
+	assertKeyCheck(t, ctx, key, "wrong", "default", captcha.Missing)
+	assertKeyCheck(t, ctx, "invalid key", "wrong", "default", captcha.Missing)
 
 	mini := issueKey(t, ctx, "mini")
-	assertKeyCheck(t, ctx, mini, "wrong", "default", challenge.ProfileMismatch)
+	assertKeyCheck(t, ctx, mini, "wrong", "default", captcha.ProfileMismatch)
 
 	key = issueKey(t, ctx, "default")
 	slot := "captcha:k:" + key
@@ -509,7 +514,7 @@ func TestNonWrongChecksReturnFailureQuota(t *testing.T) {
 	if err := cache.From(ctx).Put(ctx, slot, expired, time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	assertKeyCheck(t, ctx, key, "wrong", "default", challenge.Expired)
+	assertKeyCheck(t, ctx, key, "wrong", "default", captcha.Expired)
 	if err := cache.From(ctx).Put(ctx, slot, "bad record", time.Minute); err != nil {
 		t.Fatal(err)
 	}
@@ -519,7 +524,7 @@ func TestNonWrongChecksReturnFailureQuota(t *testing.T) {
 	if err := cache.From(ctx).Put(ctx, slot, record, 2*time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	assertKeyCheck(t, ctx, key, "wrong", "default", challenge.Wrong)
+	assertKeyCheck(t, ctx, key, "wrong", "default", captcha.Wrong)
 
 	// A full bucket refuses even a check that would find a corrupt record.
 	corrupt := issueKey(t, ctx, "default")
@@ -530,9 +535,9 @@ func TestNonWrongChecksReturnFailureQuota(t *testing.T) {
 		t.Fatalf("check returned %v, want ErrTooManyFailures before the record read", err)
 	}
 	app.Travel(time.Minute)
-	assertKeyCheck(t, ctx, key, "wrong", "default", challenge.Exhausted)
+	assertKeyCheck(t, ctx, key, "wrong", "default", captcha.Exhausted)
 	fresh := issueKey(t, ctx, "default")
-	assertKeyCheck(t, ctx, fresh, "wrong", "default", challenge.Wrong)
+	assertKeyCheck(t, ctx, fresh, "wrong", "default", captcha.Wrong)
 }
 
 func TestProductionWarnsAboutProcessLocalThrottles(t *testing.T) {

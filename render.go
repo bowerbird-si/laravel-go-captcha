@@ -9,10 +9,11 @@ import (
 	"github.com/bowerbird-si/laravel-go-captcha/draw"
 )
 
-// Renderer draws a challenge's characters as a JPEG. Applications may swap
-// it, as PHP applications could bind their own ImageManager.
+// Renderer draws a challenge's characters and returns a JPEG, as PHP's
+// ImageManager does. Render is called concurrently within the configured
+// render slots. The context carries the request's deadline.
 type Renderer interface {
-	Render(p Profile, text []string) ([]byte, error)
+	Render(ctx context.Context, profile string, p Profile, text []string) ([]byte, error)
 }
 
 // ErrRendererBusy means PHP's Captcha::create equivalent could not start an
@@ -56,8 +57,15 @@ func (c *Captcha) render(ctx context.Context, name string, p Profile, text []str
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	if c.renderer != nil {
-		return c.renderer.Render(p, text)
+	if c.cfg.Renderer != nil {
+		img, err := c.cfg.Renderer.Render(ctx, name, snapshotProfile(p), text)
+		if err != nil {
+			return nil, err
+		}
+		if len(img) < 2 || img[0] != 0xff || img[1] != 0xd8 {
+			return nil, errors.New("captcha: renderer did not return a JPEG")
+		}
+		return img, ctx.Err()
 	}
 
 	var seed [32]byte

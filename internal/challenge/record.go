@@ -2,6 +2,7 @@ package challenge
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -74,9 +75,9 @@ func ValidID(id string) bool {
 	if len(id) != 22 {
 		return false
 	}
-	_, err := base64.RawURLEncoding.DecodeString(id)
+	decoded, err := base64.RawURLEncoding.Strict().DecodeString(id)
 
-	return err == nil
+	return err == nil && len(decoded) == 16
 }
 
 // encode returns the record's stable encoding.
@@ -91,6 +92,20 @@ func decodeRecord(raw []byte) (Record, error) {
 	}
 	if r.V != Version {
 		return r, fmt.Errorf("challenge: record version %d, want %d", r.V, Version)
+	}
+
+	if !ValidID(r.ID) || r.Deadline == 0 || len(r.Verifier) != sha256.Size {
+		return r, fmt.Errorf("challenge: malformed record id, deadline, or verifier")
+	}
+	switch r.State {
+	case StateOpen, StateConsumed, StateExhausted:
+	default:
+		return r, fmt.Errorf("challenge: unknown record state")
+	}
+	atLimit := r.Max != Unlimited && r.Used == r.Max
+	if r.Max < 0 || r.Used < 0 || (r.Max != Unlimited && r.Used > r.Max) ||
+		atLimit != (r.State == StateExhausted) {
+		return r, fmt.Errorf("challenge: malformed record attempt counters")
 	}
 
 	return r, nil

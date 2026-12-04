@@ -181,8 +181,9 @@ func TestBinding(t *testing.T) {
 	if v := check(t, s, "k", Expect{Mode: Session, Profile: "mini"}, "abc", now); v.Kind != Missing {
 		t.Fatalf("other mode: %+v", v)
 	}
-	if v := check(t, s, "k", Expect{Mode: Keyed, Profile: "mini", ID: NewID()}, "abc", now); v.Kind != Missing {
-		t.Fatalf("other generation: %+v", v)
+	if v, err := Check(context.Background(), s, "k", [][]byte{appKey},
+		Expect{Mode: Keyed, Profile: "mini", ID: NewID()}, "abc", clockAt(now)); err == nil || v.Kind == Passed {
+		t.Fatalf("mismatched keyed id returned %+v, %v", v, err)
 	}
 	// None of the mismatches consumed it.
 	if v := check(t, s, "k", Expect{Mode: Keyed, Profile: "mini", ID: r.ID}, "abc", now); v.Kind != Passed {

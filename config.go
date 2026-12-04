@@ -134,7 +134,9 @@ func PHPCharacters() []string {
 // after the package reads the environment.
 type Config struct {
 	// Disable turns the captcha off: no routes, and every rule passes.
-	// CAPTCHA_DISABLE sets it.
+	// Issue returns an error, Image returns HTTP 404, and the direct checks
+	// return false. Src and Img still generate URLs and markup. CAPTCHA_DISABLE
+	// sets it.
 	Disable bool
 	// Characters is the default alphabet. Each entry is one drawn character
 	// (it may be several runes).
@@ -150,6 +152,9 @@ type Config struct {
 	// RenderConcurrency caps simultaneous calls to PHP's Captcha::create
 	// equivalent. Zero uses GOMAXPROCS.
 	RenderConcurrency int
+	// Renderer supplies a custom implementation of PHP's image renderer.
+	// Nil selects the bundled drawing pipeline.
+	Renderer Renderer
 	// Store names the cache store for challenges and failure quotas, or ""
 	// for the application's default. CAPTCHA_STORE sets it. It must be
 	// shared between processes.
@@ -158,7 +163,7 @@ type Config struct {
 	// that runs exactly one process. CAPTCHA_SINGLE_PROCESS sets it.
 	SingleProcess bool
 	// TrustStore accepts a custom cache store: it states the store is shared
-	// between processes and has an atomic compare-and-swap.
+	// between processes and supports atomic compare-and-swap and atomic counters.
 	TrustStore bool
 	// Throttle is how many challenges a client may get per minute, on every
 	// entry point; 0 turns it off. CAPTCHA_THROTTLE sets it.
@@ -230,6 +235,9 @@ func (p Profile) validate(name string) error {
 	}
 	if p.Attempts < 0 {
 		errs = append(errs, fmt.Errorf("captcha: profile %q: Attempts can't be negative", name))
+	}
+	if p.Math && (p.Attempts == Unlimited || p.Attempts > 3) {
+		errs = append(errs, fmt.Errorf("captcha: profile %q: Math requires 1 to 3 attempts", name))
 	}
 	if p.Expire < 0 {
 		errs = append(errs, fmt.Errorf("captcha: profile %q: Expire can't be negative", name))

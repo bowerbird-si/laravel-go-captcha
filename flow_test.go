@@ -204,13 +204,13 @@ func TestIssuanceLimit(t *testing.T) {
 func TestStoreChecks(t *testing.T) {
 	for store, want := range map[string]string{
 		"discard":  "keeps nothing",
-		"failover": "different backend",
+		"failover": "failover",
 		"memory":   "isn't shared",
 	} {
 		_, err := laravel.New(laravel.Options{
 			Config:   laraveltest.Config(),
 			Env:      config.NewEnv(map[string]string{"CAPTCHA_STORE": store}),
-			Packages: []laravel.Package{captcha.New()},
+			Packages: []laravel.Package{newTestCaptcha()},
 		})
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("CAPTCHA_STORE=%s: got %v, want an error about %q", store, err, want)

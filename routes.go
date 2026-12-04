@@ -36,6 +36,9 @@ func (c *Captcha) imageRoute(r *web.Request) *web.Response {
 }
 
 func (c *Captcha) image(r *web.Request, profile string) *web.Response {
+	if c.cfg.Disable {
+		return web.Abort(http.StatusNotFound)
+	}
 	name, p, ok := c.profile(profile)
 	if !ok {
 		return web.Abort(http.StatusNotFound)

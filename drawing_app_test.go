@@ -1,6 +1,7 @@
 package captcha_test
 
 import (
+	"context"
 	"net/http"
 	"strings"
 	"testing"
@@ -75,16 +76,18 @@ type blockingRenderer struct {
 	release chan struct{}
 }
 
-func (b blockingRenderer) Render(captcha.Profile, []string) ([]byte, error) {
+func (b blockingRenderer) Render(context.Context, string, captcha.Profile, []string) ([]byte, error) {
 	close(b.started)
 	<-b.release
-	return []byte("rendered"), nil
+	return []byte{0xff, 0xd8, 0xff, 0xd9}, nil
 }
 
 func TestImageRoutesReturn503WhenRenderingIsSaturated(t *testing.T) {
-	pkg := newTestCaptcha(func(c *captcha.Config) { c.RenderConcurrency = 1 })
 	block := blockingRenderer{started: make(chan struct{}), release: make(chan struct{})}
-	pkg.UseRenderer(block)
+	pkg := newTestCaptcha(func(c *captcha.Config) {
+		c.RenderConcurrency = 1
+		c.Renderer = block
+	})
 	opts := laravel.Options{Packages: []laravel.Package{pkg}}
 	client := laraveltest.New(t, opts, laraveltest.Env(map[string]string{
 		"APP_KEY": testKey, "CACHE_STORE": "memory", "CAPTCHA_SINGLE_PROCESS": "true",

@@ -47,7 +47,7 @@ func TestCheckReadsWriterWithLaggingReplica(t *testing.T) {
 	if err := cache.From(replicaCtx).Put(replicaCtx, slot, stale, time.Minute); err != nil {
 		t.Fatal(err)
 	}
-	assertKeyCheck(t, app.Context(), key, "not the answer", "default", challenge.Wrong)
+	assertKeyCheck(t, app.Context(), key, "not the answer", "default", captcha.Wrong)
 
 	// A regular cache read from the application sees the replica's stale
 	// version. A fresh request doing a captcha check must see the writer.
@@ -56,6 +56,6 @@ func TestCheckReadsWriterWithLaggingReplica(t *testing.T) {
 		t.Fatalf("ordinary cache read reached the writer: used = %d", got.Used)
 	}
 	answer := rec.AnswerFor(t, key)
-	assertKeyCheck(t, ctx, key, answer, "default", challenge.Passed)
-	assertKeyCheck(t, ctx, key, answer, "default", challenge.Missing)
+	assertKeyCheck(t, ctx, key, answer, "default", captcha.Passed)
+	assertKeyCheck(t, ctx, key, answer, "default", captcha.Missing)
 }

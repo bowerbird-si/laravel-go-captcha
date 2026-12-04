@@ -4,6 +4,8 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"sync"
+	"unicode/utf8"
 
 	"go.laravel.com/validation"
 	"go.laravel.com/web"
@@ -43,13 +45,15 @@ func (SessionRule) Implicit() bool { return true }
 // Validate checks the answer.
 func (s SessionRule) Validate(ctx context.Context, field validation.Field) error {
 	c := From(ctx)
+	input := requestCaptchaInput(ctx)
+	input.redact(field.Path)
 	if c.cfg.Disable {
 		return nil
 	}
 	if s.r == nil {
 		return errors.New("captcha: captcha.Rule needs the request: build it in Rules(r *web.Request)")
 	}
-	value := field.String()
+	value := input.answer(field)
 	if value == "" {
 		return field.Fail(DefaultMessage)
 	}
@@ -86,18 +90,22 @@ func (KeyedRule) Implicit() bool { return true }
 // Validate checks the answer.
 func (k KeyedRule) Validate(ctx context.Context, field validation.Field) error {
 	c := From(ctx)
+	input := requestCaptchaInput(ctx)
+	keyField := field.Other(c.cfg.KeyField)
+	input.redact(field.Path)
+	input.redact(keyField.Path)
 	if c.cfg.Disable {
 		return nil
 	}
-	value := field.String()
+	value := input.answer(field)
 	if value == "" {
 		return field.Fail(DefaultMessage)
 	}
-	key := ""
+	key := keyField.String()
 	if k.key != nil {
 		key = *k.key
-	} else {
-		key = field.Other(c.cfg.KeyField).String()
+	} else if input.rawInvalidID(keyField.Path) {
+		key = ""
 	}
 	v, err := c.CheckKeyed(ctx, key, value, k.profile)
 
@@ -110,9 +118,104 @@ func verdictError(field validation.Field, v Verdict, err error) error {
 		return field.Fail("Too many wrong answers. Please try again in a minute.")
 	case err != nil:
 		return err
-	case v.Kind == challenge.Passed:
+	case v.Kind == Passed:
 		return nil
 	default:
 		return field.Fail(DefaultMessage)
 	}
+}
+
+// captchaInput holds only paths and flags, never the submitted values. It
+// covers nested and repeated fields whose concrete paths are known at validation.
+type captchaInput struct {
+	mu      sync.Mutex
+	invalid map[string]inputFlags
+	secret  map[string]struct{}
+}
+
+type inputFlags uint8
+
+const (
+	invalidAnswer inputFlags = 1 << iota
+	invalidID
+)
+
+type captchaInputKey struct{}
+
+func captureCaptchaInput(r *web.Request, next web.Next) *web.Response {
+	input := &captchaInput{}
+	r.Transform(func(path string, value any) any {
+		s, ok := value.(string)
+		if !ok {
+			return value
+		}
+		var flags inputFlags
+		if _, ok := challenge.Normalize(s, true); !ok {
+			flags |= invalidAnswer
+		}
+		if len(s) != 0 && !challenge.ValidID(s) {
+			flags |= invalidID
+		}
+		if flags != 0 {
+			input.mu.Lock()
+			defer input.mu.Unlock()
+			if input.invalid == nil {
+				input.invalid = make(map[string]inputFlags)
+			}
+			input.invalid[path] |= flags
+		}
+		return value
+	})
+	return next(r.WithContext(context.WithValue(r.Context(), captchaInputKey{}, input)))
+}
+
+func requestCaptchaInput(ctx context.Context) *captchaInput {
+	input, _ := ctx.Value(captchaInputKey{}).(*captchaInput)
+	return input
+}
+
+func (in *captchaInput) answer(field validation.Field) string {
+	if in.flags(field.Path)&invalidAnswer != 0 {
+		return string(utf8.RuneError) // Count it as a wrong attempt.
+	}
+	return field.String()
+}
+
+func (in *captchaInput) rawInvalidID(path string) bool {
+	return in.flags(path)&invalidID != 0
+}
+
+func (in *captchaInput) flags(path string) inputFlags {
+	if in == nil {
+		return 0
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	return in.invalid[path]
+}
+
+func (in *captchaInput) redact(path string) {
+	if in == nil || path == "" {
+		return
+	}
+	in.mu.Lock()
+	defer in.mu.Unlock()
+	if in.secret == nil {
+		in.secret = make(map[string]struct{})
+	}
+	in.secret[path] = struct{}{}
+}
+
+func scrubCaptchaInput(r *web.Request, next web.Next) *web.Response {
+	res := next(r)
+	// Next has finished validation redirects and WithInput responses. The
+	// outer StartSession middleware has yet to save the resulting flash data.
+	if in := requestCaptchaInput(r); in != nil && r.HasSession() {
+		in.mu.Lock()
+		defer in.mu.Unlock()
+		for path := range in.secret {
+			r.Session().Forget("_old_input." + path)
+		}
+	}
+	return res
 }

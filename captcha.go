@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -20,6 +21,8 @@ import (
 	"go.laravel.com/crypt"
 	"go.laravel.com/date"
 	"go.laravel.com/db"
+	"go.laravel.com/redis"
+	"go.laravel.com/schedule"
 	"go.laravel.com/web"
 
 	"github.com/bowerbird-si/laravel-go-captcha/draw"
@@ -31,11 +34,11 @@ import (
 type Captcha struct {
 	configure   []func(cfg *Config)
 	cfg         Config
-	renderer    Renderer
 	drawing     draw.Renderer
 	renderSlots chan struct{}
-	storeOnce   sync.Once
+	store       *cache.Cache
 	storeErr    error
+	storeOnce   sync.Once
 	rateOnce    sync.Once
 
 	// record, when set by captchatest, receives every issued answer.
@@ -53,9 +56,29 @@ func From(ctx context.Context) *Captcha {
 	return laravel.ServicesOf[*Captcha](ctx)
 }
 
-// Config returns the settings the package runs with.
+// Config returns a copy of the active settings, corresponding to PHP's
+// config/captcha.php. The renderer and filesystem are shared dependencies.
 func (c *Captcha) Config() Config {
-	return c.cfg
+	return snapshotConfig(c.cfg)
+}
+
+func snapshotConfig(cfg Config) Config {
+	cfg.Characters = slices.Clone(cfg.Characters)
+	cfg.Fonts = slices.Clone(cfg.Fonts)
+	cfg.Backgrounds = slices.Clone(cfg.Backgrounds)
+	cfg.Profiles = maps.Clone(cfg.Profiles)
+	for name, p := range cfg.Profiles {
+		cfg.Profiles[name] = snapshotProfile(p)
+	}
+	return cfg
+}
+
+func snapshotProfile(p Profile) Profile {
+	p.Characters = slices.Clone(p.Characters)
+	p.FontColors = slices.Clone(p.FontColors)
+	p.Fonts = slices.Clone(p.Fonts)
+	p.Backgrounds = slices.Clone(p.Backgrounds)
+	return p
 }
 
 // RecordAnswers makes the package report every answer it issues, with the
@@ -66,106 +89,93 @@ func (c *Captcha) RecordAnswers(record func(key, answer string)) {
 	c.record = record
 }
 
-// UseRenderer replaces PHP's Captcha::create image renderer. Call it before serving requests.
-func (c *Captcha) UseRenderer(r Renderer) {
-	c.renderer = r
-}
-
 // Register installs the package in an application. It builds everything from
 // scratch, because Laravel may call it more than once.
 func (c *Captcha) Register(app *laravel.Registrar) error {
 	env := app.Env()
-	cfg := defaultConfig()
-	cfg.Disable = env.Bool("CAPTCHA_DISABLE", false)
-	cfg.Store = env.String("CAPTCHA_STORE", "")
-	cfg.SingleProcess = env.Bool("CAPTCHA_SINGLE_PROCESS", false)
-	cfg.Throttle = env.Int("CAPTCHA_THROTTLE", cfg.Throttle)
-	cfg.Failures = env.Int("CAPTCHA_FAILURES", cfg.Failures)
+	requested := defaultConfig()
+	requested.Disable = env.Bool("CAPTCHA_DISABLE", false)
+	requested.Store = env.String("CAPTCHA_STORE", "")
+	requested.SingleProcess = env.Bool("CAPTCHA_SINGLE_PROCESS", false)
+	requested.Throttle = env.Int("CAPTCHA_THROTTLE", requested.Throttle)
+	requested.Failures = env.Int("CAPTCHA_FAILURES", requested.Failures)
 	for _, change := range c.configure {
-		change(&cfg)
+		change(&requested)
 	}
-	if err := cfg.validate(); err != nil {
+	if err := requested.validate(); err != nil {
 		return err
 	}
-	if err := checkStoreName(app.Config(), cfg); err != nil {
-		return err
-	}
-	drawing, err := prepareRenderer(cfg)
-	if err != nil {
-		return fmt.Errorf("captcha: %w", err)
-	}
-	c.drawing = drawing
-	c.renderSlots = make(chan struct{}, cfg.renderLimit())
+	cfg := snapshotConfig(requested)
 	c.cfg = cfg
+	c.store, c.storeErr = nil, nil
 	c.storeOnce = sync.Once{}
-	c.storeErr = nil
+	c.drawing = nil
+	c.renderSlots = nil
 	c.rateOnce = sync.Once{}
+
+	if !cfg.Disable {
+		if cfg.Renderer == nil {
+			drawing, err := prepareRenderer(cfg)
+			if err != nil {
+				return fmt.Errorf("captcha: %w", err)
+			}
+			c.drawing = drawing
+		}
+		c.renderSlots = make(chan struct{}, cfg.renderLimit())
+		app.Schedule(c.resolveStoreAtStartup)
+		c.routes(app)
+	}
 
 	app.Services(c)
 	app.ViewFuncs(c.viewFuncs)
 	app.Assets("captcha", refreshAssets)
 	app.Errors(web.Errors{DontFlash: []string{cfg.Field, cfg.KeyField}})
-	if cfg.Throttle > 0 || (!cfg.Disable && cfg.Failures > 0) {
+	app.Middleware(func(m *laravel.Middleware) {
+		m.Global.Prepend(web.MiddlewareFunc(captureCaptchaInput))
+		m.Web.Append(web.MiddlewareFunc(scrubCaptchaInput))
+	})
+	if !cfg.Disable && (cfg.Throttle > 0 || cfg.Failures > 0) {
 		// Keep the trusted client IP in the underlying context for
 		// validators and callers that pass r.Context().
 		app.Middleware(func(m *laravel.Middleware) {
 			m.Global.Append(web.MiddlewareFunc(captureClient))
 		})
 	}
-	if !cfg.Disable {
-		c.routes(app)
-	}
 
 	return nil
 }
 
-// checkStoreName refuses stores that can't keep challenges safely, by name.
-// The resolved backend is checked again on first use.
-func checkStoreName(app *config.Config, cfg Config) error {
-	name := cmp.Or(cfg.Store, app.Cache.Store)
-	switch name {
-	case "discard":
-		return errors.New("captcha: the discard cache store keeps nothing, so challenges can't be checked: set CAPTCHA_STORE to a shared store such as redis or database")
-	case "failover":
-		return errors.New("captcha: the failover cache store may use a different backend for each operation, so a challenge could pass twice: set CAPTCHA_STORE to redis or database")
-	case "memory":
-		if !cfg.SingleProcess {
-			return errors.New("captcha: the memory cache store isn't shared between processes: set CAPTCHA_STORE to redis or database, or CAPTCHA_SINGLE_PROCESS=true if the application runs exactly one process")
-		}
-	case "database":
-		if app.App.Env == config.Production && sqliteCache(app) {
-			return errors.New("captcha: in production, a SQLite database cache on the default connection waits on the application's own write transactions: give the cache its own file with DB_CACHE_CONNECTION, or use redis")
-		}
-	case "redis":
-	default:
-		if !cfg.TrustStore {
-			return fmt.Errorf("captcha: the cache store %q isn't known to be shared with an atomic compare-and-swap: set Config.TrustStore if it is", name)
-		}
+// Laravel builds its caches after Register. Schedule definition runs once
+// during laravel.New, with the resolved application in scope. Use schedule
+// validation to abort startup on frameworks without a fallible boot hook.
+func (c *Captcha) resolveStoreAtStartup(ctx context.Context, s *schedule.Schedule) {
+	if _, err := c.challengeCache(ctx); err != nil {
+		s.Call(err.Error(), nil).Cron("")
 	}
-
-	return nil
-}
-
-func sqliteCache(app *config.Config) bool {
-	if app.Cache.Connection != "" {
-		return false
-	}
-	url := app.Database.URL
-	if app.Database.Default != "" {
-		url = app.Database.Connections[app.Database.Default].URL
-	}
-
-	return len(url) >= 7 && url[:7] == "sqlite:"
 }
 
 func (c *Captcha) challengeCache(ctx context.Context) (*cache.Cache, error) {
-	ch := cache.From(ctx)
-	if c.cfg.Store != "" {
-		ch = cache.Use(c.cfg.Store).Resolve(ctx)
-	}
-	c.storeOnce.Do(func() { c.storeErr = c.checkBackend(ch.Store()) })
+	c.storeOnce.Do(func() {
+		c.store, c.storeErr = resolveCache(ctx, c.cfg.Store)
+		if c.storeErr == nil {
+			c.storeErr = c.checkBackend(ctx, c.store.Store())
+		}
+	})
+	return c.store, c.storeErr
+}
 
-	return ch, c.storeErr
+func resolveCache(ctx context.Context, name string) (store *cache.Cache, err error) {
+	if name == "" {
+		return cache.From(ctx), nil
+	}
+	// Named cache resolution panics for an unknown or unavailable store.
+	defer func() {
+		if failed := recover(); failed != nil {
+			err = fmt.Errorf("captcha: cannot resolve CAPTCHA_STORE %q: %v", name, failed)
+		}
+	}()
+
+	return cache.Use(name).Resolve(ctx), nil
 }
 
 // cacheContext bounds cache operations, keeps them outside the caller's
@@ -174,17 +184,85 @@ func cacheContext(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(db.ReadFromWriter(db.TrackWrites(db.Outside(ctx))), 2*time.Second)
 }
 
-func (c *Captcha) checkBackend(s cache.Store) error {
+func (c *Captcha) checkBackend(ctx context.Context, s cache.Store) error {
 	switch s.(type) {
-	case cache.DiscardStore, *cache.DiscardStore, *cache.FailoverStore:
-		return errors.New("captcha: the challenge store resolved to a discard or failover store; challenges can't be kept safely")
+	case cache.DiscardStore, *cache.DiscardStore:
+		return errors.New("captcha: the discard cache store keeps nothing")
+	case *cache.FailoverStore:
+		return errors.New("captcha: the failover cache store may use a different backend for each operation")
 	case *cache.MemoryStore:
 		if !c.cfg.SingleProcess {
-			return errors.New("captcha: the challenge store resolved to process-local memory; set CAPTCHA_SINGLE_PROCESS=true only if the application runs exactly one process")
+			return errors.New("captcha: the memory cache store isn't shared between processes: set CAPTCHA_SINGLE_PROCESS=true only if the application runs exactly one process")
+		}
+	case *redis.CacheStore:
+	case *cache.DatabaseStore:
+		if config.From(ctx).App.Env == config.Production {
+			return checkSQLiteCache(ctx)
+		}
+	default:
+		if !c.cfg.TrustStore {
+			return fmt.Errorf("captcha: the resolved cache store %T needs Config.TrustStore to confirm it is shared and supports atomic compare-and-swap and counters", s)
 		}
 	}
 
 	return nil
+}
+
+func checkSQLiteCache(ctx context.Context) error {
+	appDB := db.From(ctx)
+	cacheDB := appDB
+	if name := config.From(ctx).Cache.Connection; name != "" {
+		cacheDB = db.From(db.Connection(ctx, name))
+	}
+	if cacheDB.Dialect() != db.SQLite {
+		return nil
+	}
+	ctx, cancel := cacheContext(ctx)
+	defer cancel()
+	cacheFile, err := sqliteMainFile(ctx, cacheDB)
+	if err != nil {
+		return err
+	}
+	if cacheFile == "" {
+		return errors.New("captcha: in production, a SQLite cache needs a database file; in-memory and temporary databases are process-local")
+	}
+	if appDB.Dialect() != db.SQLite {
+		return nil
+	}
+	appFile, err := sqliteMainFile(ctx, appDB)
+	if err != nil {
+		return err
+	}
+	if sameFile(cacheFile, appFile) {
+		return errors.New("captcha: in production, a SQLite cache must use a different file from the application's default database: set DB_CACHE_CONNECTION or use redis")
+	}
+	return nil
+}
+
+func sqliteMainFile(ctx context.Context, conn *db.DB) (string, error) {
+	type databaseFile struct {
+		Name string
+		File string
+	}
+	files, err := db.Select[databaseFile](conn.Writer().Context(ctx), "PRAGMA database_list")
+	if err != nil {
+		return "", fmt.Errorf("captcha: finding the SQLite database file: %w", err)
+	}
+	for _, f := range files {
+		if f.Name == "main" {
+			return f.File, nil
+		}
+	}
+	return "", errors.New("captcha: SQLite reported no main database")
+}
+
+func sameFile(a, b string) bool {
+	if a == b {
+		return true
+	}
+	first, errA := os.Stat(a)
+	second, errB := os.Stat(b)
+	return errA == nil && errB == nil && os.SameFile(first, second)
 }
 
 // appKeys returns the application keys, newest first.
@@ -240,8 +318,12 @@ func Issue(ctx context.Context, profile string) (Challenge, error) {
 	return From(ctx).Issue(ctx, profile)
 }
 
-// Issue creates a keyed challenge for profile and draws it.
+// Issue creates a keyed challenge for profile and draws it. It returns
+// an error when captcha is disabled.
 func (c *Captcha) Issue(ctx context.Context, profile string) (Challenge, error) {
+	if c.cfg.Disable {
+		return Challenge{}, errors.New("captcha: disabled")
+	}
 	name, p, ok := c.profile(profile)
 	if !ok {
 		return Challenge{}, fmt.Errorf("%w %q", ErrUnknownProfile, name)
@@ -364,8 +446,42 @@ func (c *Captcha) limitIssue(ctx context.Context) error {
 	return recordIssuance(ctx, ch, c.cfg.Throttle)
 }
 
-// Verdict re-exports the outcome of a check for callers that want detail.
-type Verdict = challenge.Verdict
+// Kind is the outcome of a check, extending PHP's boolean check result.
+type Kind challenge.Kind
+
+const (
+	// Passed means the correct answer consumed the challenge.
+	Passed Kind = Kind(challenge.Passed)
+	// Wrong means an incorrect answer used an attempt.
+	Wrong Kind = Kind(challenge.Wrong)
+	// Exhausted means the challenge has no attempts left.
+	Exhausted Kind = Kind(challenge.Exhausted)
+	// Expired means the record was found after its deadline.
+	Expired Kind = Kind(challenge.Expired)
+	// Missing means no current challenge was found.
+	Missing Kind = Kind(challenge.Missing)
+	// ProfileMismatch means the keyed challenge belongs to another profile.
+	ProfileMismatch Kind = Kind(challenge.ProfileMismatch)
+)
+
+// String returns the readable name of a check outcome.
+func (k Kind) String() string {
+	if k < Missing || k > ProfileMismatch {
+		return fmt.Sprintf("Kind(%d)", k)
+	}
+	return challenge.Kind(k).String()
+}
+
+// Verdict is the committed outcome of a check, extending PHP's boolean result.
+type Verdict struct {
+	Kind Kind
+	// Remaining is the attempts left after Wrong, or -1 when unlimited.
+	Remaining int
+}
+
+// ErrContended means concurrent changes prevented a check from committing.
+// PHP's check has no equivalent error.
+var ErrContended = challenge.ErrContended
 
 // CheckOption changes what a check requires.
 type CheckOption func(*checkOptions)
@@ -385,23 +501,30 @@ var ErrTooManyFailures = errors.New("captcha: too many wrong answers; try again 
 func Check(r *web.Request, value string, opts ...CheckOption) (bool, error) {
 	v, err := From(r).CheckSession(r, value, opts...)
 
-	return v.Kind == challenge.Passed, err
+	return v.Kind == Passed, err
 }
 
 // CheckKey answers a keyed challenge (PHP's captcha_api_check).
 func CheckKey(ctx context.Context, key, value, profile string) (bool, error) {
 	v, err := From(ctx).CheckKeyed(ctx, key, value, profile)
 
-	return v.Kind == challenge.Passed, err
+	return v.Kind == Passed, err
 }
 
 // CheckSession answers r's session challenge and returns the verdict.
+// When captcha is disabled it returns [Missing] without using the session.
 func (c *Captcha) CheckSession(r *web.Request, value string, opts ...CheckOption) (Verdict, error) {
+	if c.cfg.Disable {
+		return Verdict{Kind: Missing}, nil
+	}
 	var o checkOptions
 	for _, opt := range opts {
 		opt(&o)
 	}
-	name := cmp.Or(o.profile, "default")
+	name, _, ok := c.profile(o.profile)
+	if !ok {
+		return Verdict{}, fmt.Errorf("%w %q", ErrUnknownProfile, name)
+	}
 	if !r.HasSession() {
 		return Verdict{}, fmt.Errorf("captcha: %s %s has no session: session captchas need the web middleware group (StartSession)", r.Method, r.URL.Path)
 	}
@@ -413,21 +536,20 @@ func (c *Captcha) CheckSession(r *web.Request, value string, opts ...CheckOption
 
 func (c *Captcha) checkSession(r *web.Request, name, value string) (Verdict, error) {
 	marker, _ := r.Session().Value[map[string]string](sessionMarker)
+	// A concurrent request can persist an older cookie that has no marker.
+	// The store still has the current record for this session and profile.
 	id := marker[name]
-	if id == "" {
-		if others := slices.Sorted(maps.Keys(marker)); len(others) > 0 {
-			slog.DebugContext(r, "captcha: no challenge for the profile the rule requires, but one for another profile; name the profile in the rule",
-				"required", name, "pending", others)
-		}
-
-		return Verdict{Kind: challenge.Missing}, nil
-	}
-	v, err := c.check(r, sessionKey(r.Session().ID(), name), challenge.Expect{Mode: challenge.Session, Profile: name, ID: id}, value)
+	result, err := c.check(r, sessionKey(r.Session().ID(), name), challenge.Expect{Mode: challenge.Session, Profile: name, ID: id}, value)
+	v := Verdict{Kind: Kind(result.Kind), Remaining: result.Remaining}
 	if err != nil {
 		return v, err
 	}
+	// Keep an older generation marker so retries with that cookie fail too.
+	if result.Stale() {
+		return v, nil
+	}
 	switch v.Kind {
-	case challenge.Passed, challenge.Missing, challenge.Expired, challenge.Exhausted:
+	case Passed, Missing, Expired, Exhausted:
 		delete(marker, name)
 		if len(marker) == 0 {
 			r.Session().Forget(sessionMarker)
@@ -440,21 +562,29 @@ func (c *Captcha) checkSession(r *web.Request, name, value string) (Verdict, err
 }
 
 // CheckKeyed answers the keyed challenge key for profile ("" means
-// "default") and returns the verdict.
+// "default") and returns the verdict. When disabled it returns [Missing]
+// without looking up the key.
 func (c *Captcha) CheckKeyed(ctx context.Context, key, value, profile string) (Verdict, error) {
-	name := cmp.Or(profile, "default")
+	if c.cfg.Disable {
+		return Verdict{Kind: Missing}, nil
+	}
+	name, _, ok := c.profile(profile)
+	if !ok {
+		return Verdict{}, fmt.Errorf("%w %q", ErrUnknownProfile, name)
+	}
 
 	return c.withFailureReservation(ctx, name, func() (Verdict, error) {
 		if !challenge.ValidID(key) {
-			return Verdict{Kind: challenge.Missing}, nil
+			return Verdict{Kind: Missing}, nil
 		}
 
-		return c.check(ctx, keyedKey(key), challenge.Expect{Mode: challenge.Keyed, Profile: name}, value)
+		result, err := c.check(ctx, keyedKey(key), challenge.Expect{Mode: challenge.Keyed, Profile: name, ID: key}, value)
+		return Verdict{Kind: Kind(result.Kind), Remaining: result.Remaining}, err
 	})
 }
 
-func (c *Captcha) check(ctx context.Context, key string, want challenge.Expect, value string) (Verdict, error) {
-	var v Verdict
+func (c *Captcha) check(ctx context.Context, key string, want challenge.Expect, value string) (challenge.Verdict, error) {
+	var v challenge.Verdict
 	err := c.withStore(ctx, func(s challenge.Store, sctx context.Context, keys [][]byte) error {
 		var err error
 		v, err = challenge.Check(sctx, s, key, keys, want, value, func() time.Time { return date.Now(ctx) })

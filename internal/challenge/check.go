@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"time"
 	"unicode/utf8"
@@ -49,11 +50,21 @@ type Verdict struct {
 	// Remaining is the attempts left after a Wrong verdict, or -1 when the
 	// challenge allows unlimited attempts.
 	Remaining int
+	stale     bool
 }
+
+// Stale reports whether the session named a different generation.
+func (v Verdict) Stale() bool { return v.stale }
 
 // ErrContended is returned when other checks kept changing the challenge, so
 // this check couldn't commit a decision. The form fails closed.
 var ErrContended = errors.New("captcha: the challenge kept changing while it was checked; try again")
+
+// SwapError means a swap may have committed even though the check returned an error.
+type SwapError struct{ Cause error }
+
+func (e *SwapError) Error() string { return e.Cause.Error() }
+func (e *SwapError) Unwrap() error { return e.Cause }
 
 // MaxSwaps is how many times a check tries to commit its decision.
 const MaxSwaps = 8
@@ -62,8 +73,7 @@ const MaxSwaps = 8
 type Expect struct {
 	Mode    Mode
 	Profile string
-	// ID, when set, is the id the challenge must have: the generation marker
-	// a session keeps, so an older image or session cookie can't answer.
+	// ID is the keyed lookup id or the session's generation marker, if any.
 	ID string
 }
 
@@ -154,8 +164,14 @@ func Check(ctx context.Context, store Store, key string, keys [][]byte, want Exp
 		if err != nil {
 			return Verdict{}, err
 		}
-		if r.Mode != want.Mode || (want.ID != "" && r.ID != want.ID) {
+		if want.Mode == Keyed && want.ID != "" && r.ID != want.ID {
+			return Verdict{}, errors.New("challenge: record id differs from its lookup id")
+		}
+		if r.Mode != want.Mode {
 			return Verdict{Kind: Missing}, nil
+		}
+		if want.ID != "" && r.ID != want.ID {
+			return Verdict{Kind: Missing, stale: true}, nil
 		}
 		if r.Profile != want.Profile {
 			if r.Mode == Keyed {
@@ -164,11 +180,11 @@ func Check(ctx context.Context, store Store, key string, keys [][]byte, want Exp
 
 			return Verdict{Kind: Missing}, nil
 		}
-		switch r.State {
-		case StateConsumed:
+		if r.State != StateOpen {
+			if r.State == StateExhausted {
+				return Verdict{Kind: Exhausted}, nil
+			}
 			return Verdict{Kind: Missing}, nil
-		case StateExhausted:
-			return Verdict{Kind: Exhausted}, nil
 		}
 		at := now()
 		ttl := r.remaining(at)
@@ -181,7 +197,9 @@ func Check(ctx context.Context, store Store, key string, keys [][]byte, want Exp
 		if Matches(keys, r.Verifier, r.ID, r.Profile, answer, r.Sensitive) {
 			next.State = StateConsumed
 		} else {
-			next.Used++
+			if next.Used < math.MaxInt {
+				next.Used++
+			}
 			verdict = Verdict{Kind: Wrong, Remaining: -1}
 			if r.Max != Unlimited {
 				verdict.Remaining = max(r.Max-next.Used, 0)
@@ -199,12 +217,17 @@ func Check(ctx context.Context, store Store, key string, keys [][]byte, want Exp
 		}
 		swapped, err := store.CompareAndSwap(ctx, key, raw, encoded, ttl)
 		if err != nil {
-			return Verdict{}, err
+			return Verdict{}, &SwapError{Cause: err}
 		}
 		// Once the store confirms a wrong attempt, keep it counted even
 		// if the request was canceled while the swap was in flight.
-		if err := ctx.Err(); err != nil && (!swapped || verdict.Kind != Wrong) {
-			return Verdict{}, err
+		if err := ctx.Err(); err != nil {
+			if !swapped {
+				return Verdict{}, err
+			}
+			if verdict.Kind != Wrong {
+				return Verdict{}, &SwapError{Cause: err}
+			}
 		}
 		if swapped {
 			return verdict, nil
