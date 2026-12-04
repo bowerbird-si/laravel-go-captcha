@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/bowerbird-si/laravel-go-captcha/draw"
 	"github.com/bowerbird-si/laravel-go-captcha/internal/challenge"
 )
 
@@ -28,7 +29,8 @@ type Profile struct {
 	// Length is the number of characters, from 1 to 32.
 	Length int
 	// Width and Height are the image size in pixels: width 1 to 1000,
-	// height 16 to 400.
+	// height 16 to 400. Each drawn entry needs at least eight pixels of
+	// horizontal space after subtracting TextLeftPadding.
 	Width, Height int
 	// Quality is the JPEG quality, from 1 to 100. PHP ignores it; we don't.
 	Quality int
@@ -201,8 +203,9 @@ func (c Config) validate() error {
 	if _, ok := c.Profiles["default"]; !ok {
 		errs = append(errs, errors.New(`captcha: the "default" profile is missing`))
 	}
-	if err := checkCharacters("global Characters", c.Characters); err != nil {
-		errs = append(errs, err)
+	alphabetErr := checkCharacters("global Characters", c.Characters)
+	if alphabetErr != nil {
+		errs = append(errs, alphabetErr)
 	}
 	if c.NoDeadlineLifetime <= 0 {
 		errs = append(errs, errors.New("captcha: NoDeadlineLifetime must be positive"))
@@ -217,8 +220,22 @@ func (c Config) validate() error {
 		errs = append(errs, errors.New("captcha: RenderConcurrency can't be negative"))
 	}
 	for _, name := range slices.Sorted(maps.Keys(c.Profiles)) {
-		if err := c.Profiles[name].validate(name); err != nil {
+		p := c.Profiles[name]
+		if err := p.validate(name); err != nil {
 			errs = append(errs, err)
+			continue
+		}
+		if err := p.validateSpacing(); err != nil {
+			errs = append(errs, fmt.Errorf("captcha: profile %q: %w", name, err))
+		}
+		if !p.Math && (p.Characters != nil || alphabetErr == nil) {
+			longest := 0
+			for _, entry := range p.alphabet(c.Characters) {
+				longest = max(longest, len(drawnEntry(entry, p.Sensitive)))
+			}
+			if p.Length*longest > challenge.MaxAnswerBytes {
+				errs = append(errs, fmt.Errorf("captcha: profile %q: Length × longest normalized entry is %d bytes; the answer must fit within %d bytes", name, p.Length*longest, challenge.MaxAnswerBytes))
+			}
 		}
 	}
 
@@ -226,7 +243,7 @@ func (c Config) validate() error {
 }
 
 func (p Profile) validate(name string) error {
-	if name == "" || name == "api" || !validProfileName(name) {
+	if !validProfileName(name) {
 		return fmt.Errorf("captcha: profile name %q: use letters, digits, '-' and '_', and not \"api\"", name)
 	}
 	var errs []error
@@ -256,8 +273,11 @@ func checkCharacters(what string, chars []string) error {
 		return fmt.Errorf("captcha: %s has %d entries; it needs 1 to 256", what, len(chars))
 	}
 	for _, c := range chars {
-		if c == "" || !utf8.ValidString(c) {
-			return fmt.Errorf("captcha: %s has an empty or invalid entry", what)
+		if !utf8.ValidString(c) || strings.TrimSpace(c) == "" {
+			return fmt.Errorf("captcha: %s has an empty, whitespace-only or invalid entry", what)
+		}
+		if len(c) > challenge.MaxAnswerBytes {
+			return fmt.Errorf("captcha: %s entry is %d bytes; each entry must fit within %d bytes", what, len(c), challenge.MaxAnswerBytes)
 		}
 		if strings.ContainsRune(c, utf8.RuneError) {
 			return fmt.Errorf("captcha: %s contains the Unicode replacement character (U+FFFD)", what)
@@ -268,13 +288,51 @@ func checkCharacters(what string, chars []string) error {
 }
 
 func validProfileName(name string) bool {
+	if len(name) == 0 || len(name) > 64 || name == "api" {
+		return false
+	}
 	for _, r := range name {
 		if !(r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || r == '-' || r == '_') {
 			return false
 		}
 	}
 
-	return len(name) <= 64
+	return true
+}
+
+func (p Profile) alphabet(global []string) []string {
+	if p.Characters != nil {
+		return p.Characters
+	}
+	return global
+}
+
+func (p Profile) validateSpacing() error {
+	// Leave at least eight pixels between anchors. PHP's proportional glyphs
+	// can still overlap, especially when an entry contains several runes.
+	const minStep = 8
+	count := p.Length
+	if p.Math {
+		count = len("10 + 1 = ")
+	}
+	if p.TextLeftPadding < 0 || p.Width-p.TextLeftPadding < minStep*count {
+		return fmt.Errorf("image Width must leave at least %d pixels per drawn entry: (Width - TextLeftPadding) / %d, with nonnegative TextLeftPadding", minStep, count)
+	}
+	return nil
+}
+
+func (c Config) drawingProfile(p Profile) draw.Profile {
+	drawing := p.drawing()
+	if p.Math {
+		drawing.Entries = strings.Split("0123456789 +=", "")
+	} else {
+		entries := p.alphabet(c.Characters)
+		drawing.Entries = make([]string, len(entries))
+		for i, entry := range entries {
+			drawing.Entries[i] = drawnEntry(entry, p.Sensitive)
+		}
+	}
+	return drawing
 }
 
 func (c Config) renderLimit() int {

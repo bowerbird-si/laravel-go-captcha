@@ -26,6 +26,7 @@ type style struct {
 	base, line  color.NRGBA
 	palette     []color.NRGBA
 	fonts       []*sfnt.Font
+	entryFonts  map[string][]*sfnt.Font
 	backgrounds []*image.RGBA
 }
 
@@ -70,6 +71,19 @@ func prepare(p Profile, loader *assetLoader) (style, error) {
 	if s.fonts, err = loader.fontSet(p.Fonts); err != nil {
 		return s, fmt.Errorf("fonts: %w", err)
 	}
+	if len(p.Entries) != 0 {
+		s.entryFonts = make(map[string][]*sfnt.Font, len(p.Entries))
+		for _, entry := range p.Entries {
+			if _, ok := s.entryFonts[entry]; ok {
+				continue
+			}
+			fonts := fontsForEntry(s.fonts, entry)
+			if len(fonts) == 0 {
+				return s, fmt.Errorf("no font can draw every character in entry %q", entry)
+			}
+			s.entryFonts[entry] = fonts
+		}
+	}
 	if s.backgrounds, err = loader.backgroundSet(p.Backgrounds, image.Pt(p.Width, p.Height)); err != nil {
 		return s, fmt.Errorf("backgrounds: %w", err)
 	}
@@ -84,8 +98,8 @@ func (r renderer) Render(profile string, text []string, seed [32]byte) ([]byte, 
 	}
 	random := rand.New(rand.NewChaCha8(seed))
 	img := image.NewRGBA(image.Rect(0, 0, s.Width, s.Height))
-	// JPEG has no alpha. Composite the fill or background onto an opaque canvas.
-	draw.Draw(img, img.Bounds(), image.Black, image.Point{}, draw.Src)
+	// JPEG has no alpha. Composite the fill or background onto an opaque white canvas, as GD does.
+	draw.Draw(img, img.Bounds(), image.White, image.Point{}, draw.Src)
 	if s.BgImage {
 		bg := s.backgrounds[random.IntN(len(s.backgrounds))]
 		draw.Draw(img, img.Bounds(), bg, image.Point{}, draw.Over)

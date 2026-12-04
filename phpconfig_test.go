@@ -51,7 +51,7 @@ func TestParsePHPConfigOverrides(t *testing.T) {
 		"characters":     "Aé7",
 		"fontsDirectory": directory,
 		"default": map[string]any{
-			"bgImage": false, "lines": 0, "angle": 0, "expire": 0, "encrypt": true,
+			"bgImage": false, "lines": 0, "angle": 0, "expire": 45, "encrypt": true,
 			"characters":  []any{"xy", 7, -15},
 			"fonts":       []string{`C:\app\vendor\mews\captcha\assets\fonts\Roboto_regular.ttf`},
 			"backgrounds": []string{"/app/vendor/mews/captcha/assets/backgrounds/01.png", directory},
@@ -69,7 +69,7 @@ func TestParsePHPConfigOverrides(t *testing.T) {
 		t.Errorf("unexpected config alphabet or fonts: %+v", cfg)
 	}
 	want := Defaults()
-	want.BgImage, want.Lines, want.Angle, want.Expire = false, 0, 0, NoDeadline
+	want.BgImage, want.Lines, want.Angle, want.Expire = false, 0, 0, 45*time.Second
 	want.Characters = []string{"xy", "7", "-15"}
 	want.Fonts = []string{"{assets}/fonts/Roboto_regular.ttf"}
 	want.Backgrounds = []string{"{assets}/backgrounds/01.png", directory}

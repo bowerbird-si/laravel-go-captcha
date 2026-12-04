@@ -16,9 +16,19 @@ import (
 )
 
 // ParsePHPConfig imports json_encode(config('captcha')) from mews/captcha.
-// Each imported profile starts from [Defaults], and the export must include
-// "default". Relative asset paths are resolved from the working directory.
-// PHP's encrypt setting is ignored because the Go port issues opaque keys.
+// It accepts disable, characters, fontsDirectory, bgsDirectory, and named
+// profiles. Each profile starts from [Defaults], and "default" is required.
+// Profile settings include length, width, height, quality, math, sensitive,
+// expire (positive seconds), characters, fonts, backgrounds, lines, lineWidth,
+// lineColor, angle, contrast, sharpen, blur, invert, bgImage, bgColor,
+// fontColors, textLeftPadding, and marginTop. Relative asset paths use the
+// working directory.
+//
+// The importer ignores the top-level driver, the profile encrypt setting,
+// and other unknown profile settings. It rejects profile-level fontsDirectory
+// and bgsDirectory, nonpositive or overflowing expiry values, and invalid
+// profiles or values. To use a profile without a deadline, set its Expire to
+// [NoDeadline] in Go.
 func ParsePHPConfig(data []byte) (Config, error) {
 	var settings map[string]json.RawMessage
 	if err := decodePHPValue(data, &settings); err != nil {
@@ -31,6 +41,8 @@ func ParsePHPConfig(data []byte) (Config, error) {
 		raw := settings[name]
 		var err error
 		switch name {
+		case "driver":
+			// Go uses its own drawing pipeline.
 		case "disable":
 			err = decodePHPValue(raw, &cfg.Disable)
 		case "characters":
@@ -138,7 +150,10 @@ func parsePHPExpire(raw json.RawMessage) (time.Duration, error) {
 	if err := decodePHPValue(raw, &seconds); err != nil {
 		return 0, err
 	}
-	if seconds < 0 || seconds > math.MaxInt64/int64(time.Second) {
+	if seconds <= 0 {
+		return 0, errors.New("expire must be positive; set Expire = captcha.NoDeadline in Go for a profile without a deadline")
+	}
+	if seconds > math.MaxInt64/int64(time.Second) {
 		return 0, errors.New("expire is outside the supported range in seconds")
 	}
 

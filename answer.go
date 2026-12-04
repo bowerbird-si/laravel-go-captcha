@@ -5,6 +5,8 @@ import (
 	"math/big"
 	"strconv"
 	"strings"
+
+	"github.com/bowerbird-si/laravel-go-captcha/internal/challenge"
 )
 
 // randomIntN returns a uniform integer in [0, n) from the operating system's
@@ -27,17 +29,24 @@ func generate(p Profile, alphabet []string) (text []string, answer string) {
 
 		return strings.Split(drawn, ""), strconv.Itoa(x + y)
 	}
-	if p.Characters != nil {
-		alphabet = p.Characters
-	}
+	alphabet = p.alphabet(alphabet)
 	text = make([]string, p.Length)
 	for i := range text {
-		c := alphabet[randomIntN(len(alphabet))]
-		if !p.Sensitive {
-			c = strings.ToLower(c)
-		}
-		text[i] = c
+		text[i] = drawnEntry(alphabet[randomIntN(len(alphabet))], p.Sensitive)
 	}
 
 	return text, strings.Join(text, "")
+}
+
+// drawnEntry shares the verifier's lowercase mapping but keeps whitespace in
+// each entry, since it can appear inside the concatenated answer. Profile
+// validation has already checked the entry against Normalize's input limits.
+func drawnEntry(entry string, sensitive bool) string {
+	if sensitive {
+		return entry
+	}
+	lower, _ := challenge.Normalize(entry, false)
+	core := strings.Trim(entry, " \t\n\f\r")
+	before, after, _ := strings.Cut(entry, core)
+	return before + lower + after
 }

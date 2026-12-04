@@ -36,7 +36,7 @@ func (p Profile) drawing() draw.Profile {
 func prepareRenderer(cfg Config) (draw.Renderer, error) {
 	profiles := make(map[string]draw.Profile, len(cfg.Profiles))
 	for name, p := range cfg.Profiles {
-		profiles[name] = p.drawing()
+		profiles[name] = cfg.drawingProfile(p)
 	}
 
 	return draw.New(profiles, draw.Assets{FS: cfg.AssetFS, Fonts: cfg.Fonts, Backgrounds: cfg.Backgrounds})

@@ -22,7 +22,7 @@ func TestImgAttributeFilteringAndOrder(t *testing.T) {
 	client, _ := newApp(t)
 	img := captcha.Img(client.Context(), "contact",
 		captcha.Attr{Name: "sRc", Value: "ignored"},
-		captcha.Attr{Name: "data-caption", Value: `&"<>'`},
+		captcha.Attr{Name: "aria-label", Value: `&"<>'`},
 		captcha.Attr{Name: "space in name", Value: "ignored"},
 		captcha.Attr{Name: "ONload", Value: "ignored"},
 		captcha.Attr{Name: "méta", Value: "ignored"},
@@ -30,7 +30,7 @@ func TestImgAttributeFilteringAndOrder(t *testing.T) {
 		captcha.Attr{Name: "ALT", Value: ""},
 		captcha.Attr{Name: "width", Value: "180"},
 	)
-	const want = `" data-caption="&amp;&quot;&lt;&gt;&#39;" ALT="" width="180">`
+	const want = `" aria-label="&amp;&quot;&lt;&gt;&#39;" ALT="" width="180">`
 	_, attrs, _ := strings.Cut(string(img), "?")
 	if len(attrs) < 8 || attrs[8:] != want {
 		t.Errorf("Img = %s, want attributes %s", img, want)
@@ -44,7 +44,7 @@ func TestCaptchaViewFunctions(t *testing.T) {
 		Packages: []laravel.Package{pkg},
 		Views: fstest.MapFS{"captcha.html": {Data: []byte(`
 			<a href="{{captchaSrc "flat"}}">New code</a>
-			{{captchaImg "" "class" "security-code" "alt" "Code < 10"}}
+			{{captchaImg "" "class" "security-code" "srcset" "blocked" "style" "blocked" "attributionsrc" "blocked" "x-init" "blocked" "onclick" "blocked" "src" "blocked" "alt" "Code < 10"}}
 			{{captchaField .Captcha}}
 			<script src="{{vendorAsset "captcha" "refresh.js"}}"></script>
 		`)}},
@@ -57,6 +57,9 @@ func TestCaptchaViewFunctions(t *testing.T) {
 	}, laraveltest.Env(map[string]string{"CACHE_STORE": "memory", "CAPTCHA_SINGLE_PROCESS": "true"}))
 
 	page := client.Get("/form").AssertOK().AssertHeader("Cache-Control", "no-store")
+	if strings.Contains(page.Body, "blocked") {
+		t.Errorf("captchaImg retained a caller-supplied attribute outside the allowlist: %s", page.Body)
+	}
 	for _, want := range []string{
 		`<a href="http://example.com/captcha/flat?`,
 		`<img src="http://example.com/captcha/default?`,
