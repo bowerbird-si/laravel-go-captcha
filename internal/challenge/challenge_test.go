@@ -23,7 +23,7 @@ func clockAt(t time.Time) func() time.Time { return func() time.Time { return t 
 
 func issue(t *testing.T, s Store, key string, in Issue, now time.Time) Record {
 	t.Helper()
-	r, err := Create(context.Background(), s, key, appKey, in, now)
+	r, err := Create(context.Background(), s, func(string) string { return key }, appKey, in, now)
 	if err != nil {
 		t.Fatal(err)
 	}
