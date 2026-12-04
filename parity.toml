@@ -13,7 +13,7 @@ url = "https://github.com/mewebstudio/captcha"
 # The fixtures come from their owner, another port of the same package. `scripts/kit parity sync`
 # copies them into `path` and copies the owner's count here; the owner's ability ids are shared.
 count = 44
-source = "github.com/bowerbird-si/laravel-rust-captcha@ea6dd51f21efc48d452a9bd52795523804168c0f:conformance/fixtures"
+source = "github.com/bowerbird-si/laravel-rust-captcha@fbc7eab7e4ba0b476014a0c83f3f59207657cea2:conformance/fixtures"
 path = "testdata/conformance"
 
 [parity]

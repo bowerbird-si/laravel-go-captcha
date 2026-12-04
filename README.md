@@ -4,9 +4,9 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/bowerbird-si/laravel-go-captcha/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI)](https://github.com/bowerbird-si/laravel-go-captcha/actions/workflows/ci.yml) [![status: pre-release](https://img.shields.io/badge/status-pre--release-orange?style=flat)](#status-and-licence) [![docs](https://img.shields.io/badge/docs-guide-blue?style=flat&logo=readthedocs)](docs/index.md) [![PHP parity: full](https://img.shields.io/badge/parity-full%20%C2%B7%2044%20fixtures-brightgreen?style=flat&logo=php)](#php-parity) [![Go 1.27](https://img.shields.io/badge/Go-1.27-blue?style=flat&logo=go)](#compatibility) [![Licence: MIT](https://img.shields.io/badge/licence-MIT-blue?style=flat)](LICENSE)
 <!-- /kit:badges -->
 
-A self-hosted image captcha for Laravel for Go: profiles, session and keyed modes, one-time challenges
-and validation rules. It is a port of [mews/captcha](https://github.com/mewebstudio/captcha) 3.5 to
-Laravel for Go, tested against fixtures that the PHP package itself generates. The image is drawn and the
+Go port of `mews/captcha`: a self-hosted image captcha for Laravel for Go, with profiles, session and
+keyed modes, one-time challenges and validation rules. It follows [mews/captcha](https://github.com/mewebstudio/captcha)
+3.5 and is tested against fixtures that the PHP package itself generates. The image is drawn and the
 answer checked on your own server; nothing is sent to a third party.
 
 **Status:** in development, not released yet.
@@ -83,7 +83,7 @@ See the [guide](docs/index.md): [getting started](docs/getting-started.md),
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-76 tests · 44 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
+77 tests · 44 PHP fixtures · 3 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 ## Contributing
