@@ -1,0 +1,249 @@
+{
+    "group": "api",
+    "cases": [
+        {
+            "id": "api_correct_once",
+            "description": "The API check passes once; reuse fails.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "api",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "api_check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "key": {
+                        "key_of": "a"
+                    },
+                    "profile": "default",
+                    "php": true
+                },
+                {
+                    "op": "api_check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "key": {
+                        "key_of": "a"
+                    },
+                    "profile": "default",
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "api_wrong_then_correct",
+            "description": "A wrong API answer consumes the challenge.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "api",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "api_check",
+                    "value": {
+                        "literal": "zzz"
+                    },
+                    "key": {
+                        "key_of": "a"
+                    },
+                    "profile": "default",
+                    "php": false
+                },
+                {
+                    "op": "api_check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "key": {
+                        "key_of": "a"
+                    },
+                    "profile": "default",
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "api_rule",
+            "description": "The captcha_api rule with key and profile.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "api",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "rule",
+                    "rule": "captcha_api",
+                    "value": {
+                        "from": "a"
+                    },
+                    "params": [
+                        {
+                            "key_of": "a"
+                        },
+                        "default"
+                    ],
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "api_rule_default_profile",
+            "description": "captcha_api with only a key uses the default profile.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "api",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "rule",
+                    "rule": "captcha_api",
+                    "value": {
+                        "from": "a"
+                    },
+                    "params": [
+                        {
+                            "key_of": "a"
+                        }
+                    ],
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "api_key_plain_bcrypt",
+            "description": "With encrypt off (the shipped default profile) the key is a bcrypt hash a client can verify offline.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "api",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "key_shape",
+                    "key": {
+                        "key_of": "a"
+                    },
+                    "php": "bcrypt"
+                },
+                {
+                    "op": "offline_verify",
+                    "value": {
+                        "from": "a",
+                        "transform": "lower"
+                    },
+                    "key": {
+                        "key_of": "a"
+                    },
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "api_key_encrypted",
+            "description": "With encrypt on (class default, e.g. mini) the key is an encrypted bcrypt hash.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "api",
+                    "profile": "mini",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "key_shape",
+                    "key": {
+                        "key_of": "a"
+                    },
+                    "php": "encrypted_bcrypt"
+                }
+            ]
+        },
+        {
+            "id": "api_check_other_profile",
+            "description": "Checking a mini (encrypted) key with the default profile returns false, without an exception.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "api",
+                    "profile": "mini",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "api_check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "key": {
+                        "key_of": "a"
+                    },
+                    "profile": "default",
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "api_expired",
+            "description": "An API challenge expires after expire seconds.",
+            "freeze_time": true,
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "api",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "travel",
+                    "seconds": 61,
+                    "php": null
+                },
+                {
+                    "op": "api_check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "key": {
+                        "key_of": "a"
+                    },
+                    "profile": "default",
+                    "php": false
+                }
+            ]
+        }
+    ]
+}

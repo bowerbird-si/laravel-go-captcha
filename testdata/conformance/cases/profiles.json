@@ -1,0 +1,177 @@
+{
+    "group": "profiles",
+    "cases": [
+        {
+            "id": "unknown_profile_class_defaults",
+            "description": "An unknown profile serves the class defaults (120x36, 5 characters).",
+            "steps": [
+                {
+                    "op": "request",
+                    "method": "GET",
+                    "path": "/captcha/nope",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "image_size",
+                    "php": [
+                        120,
+                        36,
+                        "image/jpeg"
+                    ]
+                },
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "nope",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "answer_length",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": 5
+                }
+            ]
+        },
+        {
+            "id": "length_zero_errors",
+            "description": "Length 0 makes the image route fail (division by zero in the layout).",
+            "config": {
+                "captcha.zero": {
+                    "length": 0
+                }
+            },
+            "steps": [
+                {
+                    "op": "request",
+                    "method": "GET",
+                    "path": "/captcha/zero",
+                    "php": {
+                        "status": 500
+                    }
+                }
+            ]
+        },
+        {
+            "id": "math_length_5_overflows",
+            "description": "A math profile with length 5 lays out 9 characters with a step of (width - padding) / 5, so the last ones fall outside the image.",
+            "config": {
+                "captcha.m5": {
+                    "math": true,
+                    "length": 5
+                }
+            },
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "m5",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "answer_length",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": 2
+                },
+                {
+                    "op": "layout",
+                    "profile": "m5",
+                    "php": {
+                        "width": 120,
+                        "text_length": 9,
+                        "lefts": [
+                            4,
+                            27,
+                            50,
+                            73,
+                            96,
+                            120,
+                            143,
+                            166,
+                            189
+                        ],
+                        "outside": 4
+                    }
+                }
+            ]
+        },
+        {
+            "id": "facade_profile_leak",
+            "description": "The facade keeps its instance, so a second profile inherits keys the first one set.",
+            "steps": [
+                {
+                    "op": "facade_create",
+                    "profile": "flat",
+                    "php": 200
+                },
+                {
+                    "op": "facade_create",
+                    "profile": "mini",
+                    "php": 200
+                },
+                {
+                    "op": "facade_prop",
+                    "name": "fontColors",
+                    "php": [
+                        "#2c3e50",
+                        "#c0392b",
+                        "#16a085",
+                        "#c0392b",
+                        "#8e44ad",
+                        "#303f9f",
+                        "#f57c00",
+                        "#795548"
+                    ]
+                },
+                {
+                    "op": "facade_prop",
+                    "name": "lines",
+                    "php": 6
+                }
+            ]
+        },
+        {
+            "id": "profile_fonts_list",
+            "description": "A profile key fonts (a list of paths) replaces the enumerated fonts; fontsDirectory in a profile does nothing.",
+            "config": {
+                "captcha.f1": {
+                    "fonts": [
+                        "{assets}/fonts/Roboto_regular.ttf"
+                    ]
+                },
+                "captcha.f2": {
+                    "fontsDirectory": "/nonexistent"
+                }
+            },
+            "steps": [
+                {
+                    "op": "request",
+                    "method": "GET",
+                    "path": "/captcha/f1",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "request",
+                    "method": "GET",
+                    "path": "/captcha/f2",
+                    "php": {
+                        "status": 200
+                    }
+                }
+            ]
+        }
+    ]
+}

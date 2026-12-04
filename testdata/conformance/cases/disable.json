@@ -1,0 +1,98 @@
+{
+    "group": "disable",
+    "cases": [
+        {
+            "id": "disable_rule_wrong",
+            "description": "With disable on, the captcha rule passes anything.",
+            "config": {
+                "captcha.disable": true
+            },
+            "steps": [
+                {
+                    "op": "rule",
+                    "rule": "captcha",
+                    "value": {
+                        "literal": "wrong"
+                    },
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "disable_rule_missing",
+            "description": "With disable on, a missing field passes.",
+            "config": {
+                "captcha.disable": true
+            },
+            "steps": [
+                {
+                    "op": "rule",
+                    "rule": "captcha",
+                    "value": null,
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "disable_api_rule_wrong",
+            "description": "With disable on, the captcha_api rule passes anything.",
+            "config": {
+                "captcha.disable": true
+            },
+            "steps": [
+                {
+                    "op": "rule",
+                    "rule": "captcha_api",
+                    "value": {
+                        "literal": "wrong"
+                    },
+                    "params": [
+                        "x"
+                    ],
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "disable_helper_still_checks",
+            "description": "With disable on, captcha_check still checks (and fails without a challenge).",
+            "config": {
+                "captcha.disable": true
+            },
+            "steps": [
+                {
+                    "op": "check",
+                    "value": {
+                        "literal": "wrong"
+                    },
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "disable_routes_missing",
+            "description": "With disable on at boot, both routes are not registered.",
+            "boot_config": {
+                "captcha.disable": true
+            },
+            "steps": [
+                {
+                    "op": "request",
+                    "method": "GET",
+                    "path": "/captcha/default",
+                    "php": {
+                        "status": 404
+                    }
+                },
+                {
+                    "op": "request",
+                    "method": "GET",
+                    "path": "/captcha/api/default",
+                    "php": {
+                        "status": 404
+                    }
+                }
+            ]
+        }
+    ]
+}

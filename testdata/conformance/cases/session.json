@@ -1,0 +1,472 @@
+{
+    "group": "session",
+    "cases": [
+        {
+            "id": "correct_once",
+            "description": "A correct answer passes once and removes the session entry; reusing it fails.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": true
+                },
+                {
+                    "op": "session_has",
+                    "php": false
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "wrong_then_correct",
+            "description": "A wrong answer fails and keeps the session entry, but the cache entry is gone, so the correct answer fails next.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "literal": "zzzzzzz"
+                    },
+                    "php": false
+                },
+                {
+                    "op": "session_has",
+                    "php": true
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": false
+                },
+                {
+                    "op": "session_has",
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "case_insensitive",
+            "description": "Without sensitive, input is lowercased before comparing.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a",
+                        "transform": "upper"
+                    },
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "case_sensitive_flipped",
+            "description": "With sensitive, a flipped case fails.",
+            "config": {
+                "captcha.sens": {
+                    "sensitive": true,
+                    "length": 4,
+                    "characters": "aAbB"
+                }
+            },
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "sens",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a",
+                        "transform": "swapcase"
+                    },
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "case_sensitive_exact",
+            "description": "With sensitive, the exact answer passes.",
+            "config": {
+                "captcha.sens": {
+                    "sensitive": true,
+                    "length": 4,
+                    "characters": "aAbB"
+                }
+            },
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "sens",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "expired_after_61s",
+            "description": "After expire (60 s) the check fails and the session entry is removed.",
+            "freeze_time": true,
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "travel",
+                    "seconds": 61,
+                    "php": null
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": false
+                },
+                {
+                    "op": "session_has",
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "valid_at_59s",
+            "description": "Before the deadline the check passes.",
+            "freeze_time": true,
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "travel",
+                    "seconds": 59,
+                    "php": null
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "at_exact_deadline",
+            "description": "A check at exactly expire seconds.",
+            "freeze_time": true,
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "travel",
+                    "seconds": 60,
+                    "php": null
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "no_session",
+            "description": "Without a session entry the check fails.",
+            "steps": [
+                {
+                    "op": "check",
+                    "value": {
+                        "literal": "abc"
+                    },
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "older_image_answer",
+            "description": "Only the latest image counts: the first image's answer fails.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a1",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a2",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a1"
+                    },
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "latest_image_answer",
+            "description": "The latest image's answer passes.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a1",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a2",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a2"
+                    },
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "api_issue_replaces_form_challenge",
+            "description": "Issuing through the API route overwrites the pending session challenge.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "form",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "issue",
+                    "via": "api",
+                    "profile": "default",
+                    "as": "api",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "form"
+                    },
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "other_profile_passes",
+            "description": "A challenge from the mini profile passes a check meant for the default form (no profile binding).",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "mini",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "padded_answer",
+            "description": "Surrounding spaces are not trimmed by the check itself.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a",
+                        "transform": "pad"
+                    },
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "check_value_zero",
+            "description": "captcha_check('0') passes when the answer is 0 (the helper has no falsy guard).",
+            "config": {
+                "captcha.one": {
+                    "length": 1,
+                    "characters": [
+                        "0"
+                    ]
+                }
+            },
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "one",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "literal": "0"
+                    },
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "head_issues",
+            "description": "A HEAD request on the image route runs the route and writes the session.",
+            "steps": [
+                {
+                    "op": "request",
+                    "method": "HEAD",
+                    "path": "/captcha/default",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "session_has",
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "math_answer",
+            "description": "A math profile's answer is the sum.",
+            "config": {
+                "captcha.mathy": {
+                    "math": true,
+                    "length": 9
+                }
+            },
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "mathy",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": true
+                }
+            ]
+        }
+    ]
+}

@@ -1,0 +1,151 @@
+{
+    "group": "rules",
+    "cases": [
+        {
+            "id": "rule_correct",
+            "description": "The captcha rule passes a correct answer.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "rule",
+                    "rule": "captcha",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "rule_wrong",
+            "description": "The captcha rule fails a wrong answer.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "rule",
+                    "rule": "captcha",
+                    "value": {
+                        "literal": "wrong"
+                    },
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "rule_empty_string",
+            "description": "Without required, an empty string passes: the rule is not implicit.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "rule",
+                    "rule": "captcha",
+                    "value": {
+                        "literal": ""
+                    },
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "rule_field_missing",
+            "description": "Without required, a missing field passes: the rule is not implicit.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "rule",
+                    "rule": "captcha",
+                    "value": null,
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "rule_required_missing",
+            "description": "With required, a missing field fails.",
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "rule",
+                    "rule": "required|captcha",
+                    "value": null,
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "rule_value_zero",
+            "description": "The rule fails the answer \"0\" (PHP's falsy string), even when it is correct.",
+            "config": {
+                "captcha.one": {
+                    "length": 1,
+                    "characters": [
+                        "0"
+                    ]
+                }
+            },
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "one",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "rule",
+                    "rule": "captcha",
+                    "value": {
+                        "literal": "0"
+                    },
+                    "php": false
+                },
+                {
+                    "op": "session_has",
+                    "php": true
+                }
+            ]
+        }
+    ]
+}

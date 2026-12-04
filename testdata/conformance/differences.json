@@ -1,0 +1,242 @@
+{
+  "format_version": 1,
+  "note": "Hand-maintained (the only file in fixtures/ that is). Each entry names a fixture and step where both ports deliberately differ from PHP, the PHP result, the ports' result, the matching row of 'Intended differences' in Captcha: plan, and why.",
+  "differences": [
+    {
+      "fixture": "cases/api.json#api_key_plain_bcrypt",
+      "step": 1,
+      "php": "bcrypt",
+      "ports": "id",
+      "plan_difference": 1,
+      "reason": "The API key is an opaque random challenge id; the verifier never leaves the server."
+    },
+    {
+      "fixture": "cases/api.json#api_key_plain_bcrypt",
+      "step": 2,
+      "php": true,
+      "ports": false,
+      "plan_difference": 1,
+      "reason": "Nothing a client receives can check a guess offline."
+    },
+    {
+      "fixture": "cases/api.json#api_key_encrypted",
+      "step": 1,
+      "php": "encrypted_bcrypt",
+      "ports": "id",
+      "plan_difference": 2,
+      "reason": "encrypt is accepted and ignored: nothing secret leaves the server."
+    },
+    {
+      "fixture": "cases/session.json#api_issue_replaces_form_challenge",
+      "step": 2,
+      "php": false,
+      "ports": true,
+      "plan_difference": 3,
+      "reason": "Keyed issuance runs without the session and never replaces a pending session challenge."
+    },
+    {
+      "fixture": "cases/session.json#other_profile_passes",
+      "step": 1,
+      "php": true,
+      "ports": false,
+      "plan_difference": 6,
+      "reason": "A challenge is bound to its profile; a rule without a profile means default."
+    },
+    {
+      "fixture": "cases/session.json#padded_answer",
+      "step": 1,
+      "php": false,
+      "ports": true,
+      "plan_difference": 12,
+      "reason": "Surrounding ASCII whitespace is trimmed (Laravel's TrimStrings does this in practice)."
+    },
+    {
+      "fixture": "cases/session.json#head_issues",
+      "step": 0,
+      "php": {
+        "status": 200
+      },
+      "ports": {
+        "status": 200
+      },
+      "plan_difference": null,
+      "reason": "HEAD answers like GET but issues nothing."
+    },
+    {
+      "fixture": "cases/session.json#head_issues",
+      "step": 1,
+      "php": true,
+      "ports": false,
+      "plan_difference": null,
+      "reason": "HEAD issues nothing, so the session has no challenge."
+    },
+    {
+      "fixture": "cases/rules.json#rule_empty_string",
+      "step": 1,
+      "php": true,
+      "ports": false,
+      "plan_difference": 14,
+      "reason": "The rule is implicit: a blank answer fails even without required."
+    },
+    {
+      "fixture": "cases/rules.json#rule_field_missing",
+      "step": 1,
+      "php": true,
+      "ports": false,
+      "plan_difference": 14,
+      "reason": "The rule is implicit: a missing answer fails even without required."
+    },
+    {
+      "fixture": "cases/rules.json#rule_value_zero",
+      "step": 1,
+      "php": false,
+      "ports": true,
+      "plan_difference": 15,
+      "reason": "The answer \"0\" is a valid answer; PHP's falsy-string guard is a bug."
+    },
+    {
+      "fixture": "cases/rules.json#rule_value_zero",
+      "step": 2,
+      "php": true,
+      "ports": false,
+      "plan_difference": 15,
+      "reason": "After the pass the challenge is consumed."
+    },
+    {
+      "fixture": "cases/profiles.json#unknown_profile_class_defaults",
+      "step": 0,
+      "php": {
+        "status": 200
+      },
+      "ports": {
+        "status": 404
+      },
+      "plan_difference": 9,
+      "reason": "An unknown profile is a 404, so typos show and arbitrary settings can't be probed."
+    },
+    {
+      "fixture": "cases/profiles.json#length_zero_errors",
+      "step": null,
+      "php": "route 500",
+      "ports": "boot error",
+      "plan_difference": null,
+      "reason": "length must be 1 to 32; the config is rejected at boot instead of failing per request."
+    },
+    {
+      "fixture": "cases/profiles.json#math_length_5_overflows",
+      "step": 2,
+      "php": "4 characters outside the image",
+      "ports": "none outside",
+      "plan_difference": 13,
+      "reason": "When the drawn text has more units than length (math), spacing divides by the drawn text length."
+    },
+    {
+      "fixture": "cases/profiles.json#facade_profile_leak",
+      "step": 2,
+      "php": "flat's fontColors",
+      "ports": "[] (mini's own)",
+      "plan_difference": 20,
+      "reason": "Each profile is resolved fresh; settings never leak from one profile to the next."
+    },
+    {
+      "fixture": "cases/profiles.json#facade_profile_leak",
+      "step": 3,
+      "php": 6,
+      "ports": 3,
+      "plan_difference": 20,
+      "reason": "Each profile is resolved fresh; mini keeps the class default lines."
+    },
+    {
+      "fixture": "cases/fork_retry.json#fork_api_still_expires",
+      "step": 2,
+      "php": false,
+      "ports": true,
+      "plan_difference": 17,
+      "reason": "Ports apply a profile's policy to both modes, so a no-deadline profile doesn't expire keyed challenges either (kept up to retention)."
+    },
+    {
+      "fixture": "routes.json#*.headers.cache-control",
+      "step": null,
+      "php": "no-cache, private",
+      "ports": "no-store",
+      "plan_difference": 10,
+      "reason": "Captcha images must never be cached."
+    },
+    {
+      "fixture": "routes.json#GET /captcha/nope",
+      "step": null,
+      "php": "200 with class defaults",
+      "ports": "404",
+      "plan_difference": 9,
+      "reason": "Unknown profiles are a 404."
+    },
+    {
+      "fixture": "routes.json#*.session_keys",
+      "step": null,
+      "php": [
+        "sensitive",
+        "key",
+        "encrypt"
+      ],
+      "ports": "a challenge-id marker only",
+      "plan_difference": 3,
+      "reason": "The store is the authority; the session holds only a marker."
+    },
+    {
+      "fixture": "routes.json#GET /captcha/api*.key_shape",
+      "step": null,
+      "php": "bcrypt or encrypted_bcrypt",
+      "ports": "id",
+      "plan_difference": 1,
+      "reason": "Opaque random challenge id."
+    },
+    {
+      "fixture": "routes.json#GET /captcha/api*",
+      "step": null,
+      "php": "web middleware, writes the session",
+      "ports": "no session middleware",
+      "plan_difference": 3,
+      "reason": "The keyed route neither reads nor writes the session."
+    },
+    {
+      "fixture": "routes.json#*.jpeg_quantization_tables",
+      "step": null,
+      "php": "always GD q75",
+      "ports": "follow the profile's quality",
+      "plan_difference": 8,
+      "reason": "quality is a documented key; PHP ignores it."
+    },
+    {
+      "fixture": "messages.json#captcha_wrong",
+      "step": null,
+      "php": "validation.captcha",
+      "ports": "The captcha is incorrect.",
+      "plan_difference": 16,
+      "reason": "A real default message (\"The :attribute is incorrect.\") instead of a raw translation key."
+    },
+    {
+      "fixture": "messages.json#captcha_api_wrong",
+      "step": null,
+      "php": "validation.captcha_api",
+      "ports": "The captcha is incorrect.",
+      "plan_difference": 16,
+      "reason": "Same message for the keyed rule."
+    },
+    {
+      "fixture": "helpers.json#img_with_attributes",
+      "step": null,
+      "php": "unescaped, onerror kept",
+      "ports": "values escaped, unsafe names dropped, src reserved",
+      "plan_difference": 7,
+      "reason": "XSS: attribute values are escaped and event-handler attributes are not allowed."
+    },
+    {
+      "fixture": "helpers.json#img_return_type",
+      "step": null,
+      "php": "string (escaped again by Blade {{ }})",
+      "ports": "safe HTML",
+      "plan_difference": 7,
+      "reason": "The helper returns markup the template engine doesn't escape twice."
+    }
+  ]
+}
