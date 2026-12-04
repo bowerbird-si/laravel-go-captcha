@@ -1,0 +1,5 @@
+{
+    "captcha_wrong": "validation.captcha",
+    "required_missing": "The captcha field is required.",
+    "captcha_api_wrong": "validation.captcha_api"
+}

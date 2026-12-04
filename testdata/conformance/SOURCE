@@ -1,0 +1,3 @@
+Copied unchanged from bowerbird-si/laravel-rust-captcha, conformance/fixtures,
+commit 50db84f (branch test/gin-4518-php-fixtures). Regenerate there, then copy
+the folder here again; never edit these files in this repository.

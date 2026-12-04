@@ -1,0 +1,29 @@
+{
+    "format_version": 1,
+    "generator": "conformance/php (PHPUnit, Orchestra Testbench)",
+    "php": "8.5",
+    "packages": {
+        "mews/captcha": {
+            "version": "3.5.1",
+            "reference": "7154a930e88bdb7b02630b14105c5b7b3ecc7fb4"
+        },
+        "laravel/framework": "v13.45.0",
+        "intervention/image": "4.3.2",
+        "orchestra/testbench": "v11.3.1"
+    },
+    "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+    "cache_store": "array",
+    "session_driver": "array",
+    "files": {
+        "manifest.json": "This file.",
+        "profiles.json": "Class defaults and the effective settings of each shipped profile.",
+        "routes.json": "Status, headers, body kind, image size, session keys and JPEG quantization tables per route.",
+        "answers.json": "Answer alphabet and length per profile (checked against 100 real answers per profile), and the math format.",
+        "helpers.json": "captcha_src pattern and captcha_img output.",
+        "messages.json": "Validation messages.",
+        "verifier.json": "Known-answer vectors for the shared HMAC verifier (our design, not PHP behaviour).",
+        "php_configs/*.json": "PHP config exports for from_php_json tests.",
+        "cases/*.json": "Scenarios from conformance/cases with the PHP result of each step in \"php\".",
+        "differences.json": "Hand-maintained: where the ports deliberately differ (not generated)."
+    }
+}

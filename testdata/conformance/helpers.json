@@ -1,0 +1,16 @@
+{
+    "src_pattern": "^{app_url}/captcha/{profile}\\?[A-Za-z0-9]{8}$",
+    "src_default_profile": "default",
+    "img_default": "<img src=\"http://localhost/captcha/default?{random}\" >",
+    "img_with_attributes": {
+        "attrs": {
+            "src": "evil",
+            "alt": "a\"b<c",
+            "class": "x",
+            "onerror": "alert(1)"
+        },
+        "html": "<img src=\"http://localhost/captcha/flat?{random}\" alt=\"a\"b<c\" class=\"x\" onerror=\"alert(1)\">"
+    },
+    "img_return_type": "string",
+    "note": "{random} stands for Str::random(8)."
+}

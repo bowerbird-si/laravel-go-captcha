@@ -1,0 +1,268 @@
+{
+    "label": "laravel-captcha/v1/verifier",
+    "max_input_bytes": 256,
+    "trim": [
+        " ",
+        "\t",
+        "\n",
+        "\f",
+        "\r"
+    ],
+    "message": "u32be(len id) || id || u32be(len profile) || profile || u32be(len answer) || answer",
+    "subkeys": [
+        {
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "subkey_hex": "4ff7af20db741d90aef5eafd3a74226646fd7ad1185967ba81ae4815d2e9aed7"
+        },
+        {
+            "app_key": "not-base64-plain-key",
+            "subkey_hex": "a81cf828c807eab436061d809764e3e26998d91ad8962ac3fcf088445ca4220b",
+            "note": "without base64: the UTF-8 bytes are the key"
+        }
+    ],
+    "vectors": [
+        {
+            "answer": "abc123",
+            "input": "abc123",
+            "sensitive": false,
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "abc123",
+            "normalized_input": "abc123",
+            "verifier_hex": "da10993667cf3bce92dbe7191c368609f2b383555b5b8bd4a467ddde6afc2ef8",
+            "passes": true
+        },
+        {
+            "answer": "abc123",
+            "input": "ABC123",
+            "sensitive": false,
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "abc123",
+            "normalized_input": "abc123",
+            "verifier_hex": "da10993667cf3bce92dbe7191c368609f2b383555b5b8bd4a467ddde6afc2ef8",
+            "passes": true
+        },
+        {
+            "answer": "abc123",
+            "input": " \tabc123\r\n",
+            "sensitive": false,
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "abc123",
+            "normalized_input": "abc123",
+            "verifier_hex": "da10993667cf3bce92dbe7191c368609f2b383555b5b8bd4a467ddde6afc2ef8",
+            "passes": true
+        },
+        {
+            "answer": "abc123",
+            "input": " abc123",
+            "sensitive": false,
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "abc123",
+            "normalized_input": " abc123",
+            "verifier_hex": "da10993667cf3bce92dbe7191c368609f2b383555b5b8bd4a467ddde6afc2ef8",
+            "passes": false
+        },
+        {
+            "answer": "aBc",
+            "input": "abc",
+            "sensitive": true,
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "aBc",
+            "normalized_input": "abc",
+            "verifier_hex": "3357973b7b24a1e85150be45343a942d4677bc766f5b3d07e21f753ff08e79cf",
+            "passes": false
+        },
+        {
+            "answer": "aBc",
+            "input": "aBc",
+            "sensitive": true,
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "aBc",
+            "normalized_input": "aBc",
+            "verifier_hex": "3357973b7b24a1e85150be45343a942d4677bc766f5b3d07e21f753ff08e79cf",
+            "passes": true
+        },
+        {
+            "answer": "i̇stanbul",
+            "input": "İSTANBUL",
+            "sensitive": false,
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "i̇stanbul",
+            "normalized_input": "i̇stanbul",
+            "verifier_hex": "3ee36b6cadd5b6b29c2f818351798872438d4b765a970c19b1c5d00ae3bffc8c",
+            "passes": true
+        },
+        {
+            "answer": "ß",
+            "input": "ẞ",
+            "sensitive": false,
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "ß",
+            "normalized_input": "ß",
+            "verifier_hex": "d11621a4b8de85d31ed8cf6b785ccac5dcbb93b1f3545b07e594511a5633afc5",
+            "passes": true
+        },
+        {
+            "answer": "σσ",
+            "input": "ΣΣ",
+            "sensitive": false,
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "σσ",
+            "normalized_input": "σσ",
+            "verifier_hex": "e4c7928a69cc54444a8ba9eaa0a16648d97fe907c268a831b6a0653dcf460de3",
+            "passes": true
+        },
+        {
+            "answer": "ab",
+            "input": "AB",
+            "sensitive": false,
+            "note": "a multi-character alphabet entry \"ab\" drawn as one unit",
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "ab",
+            "normalized_input": "ab",
+            "verifier_hex": "6bf6687a2cb38a820f8f2e973afb57ed495fe15ae9ff2a0ab3dfff7d9f0a489f",
+            "passes": true
+        },
+        {
+            "answer": "24",
+            "input": "24",
+            "sensitive": false,
+            "note": "math answer",
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "24",
+            "normalized_input": "24",
+            "verifier_hex": "8fd6dcdffc93af80336d29617b378ec20b1b7949fa283c2f951e2e0744dc6bb2",
+            "passes": true
+        },
+        {
+            "answer": "abc",
+            "input": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "sensitive": false,
+            "note": "over 256 bytes: always wrong",
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "abc",
+            "normalized_input": null,
+            "verifier_hex": "04f134c2bd2ba8948280ab24db236a1fd0a3ff0a14a74ce66f8473bc56c4f4a2",
+            "passes": false
+        },
+        {
+            "answer": "abc",
+            "input": "                                                                                                                                                                                                                                                                                                            abc",
+            "sensitive": false,
+            "note": "the byte limit applies to the raw input, before trimming",
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "abc",
+            "normalized_input": null,
+            "verifier_hex": "04f134c2bd2ba8948280ab24db236a1fd0a3ff0a14a74ce66f8473bc56c4f4a2",
+            "passes": false
+        },
+        {
+            "answer": "abc",
+            "input": "                                                                                                                                                                                                                                                             abc",
+            "sensitive": false,
+            "note": "exactly 256 raw bytes: allowed",
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "abc",
+            "normalized_input": "abc",
+            "verifier_hex": "04f134c2bd2ba8948280ab24db236a1fd0a3ff0a14a74ce66f8473bc56c4f4a2",
+            "passes": true
+        },
+        {
+            "answer": "i̇",
+            "input": "İ",
+            "sensitive": false,
+            "note": "U+0130 lowercases to i + U+0307",
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "i̇",
+            "normalized_input": "i̇",
+            "verifier_hex": "0617bf2b7bb6a5915bf69fabc9c5ff8918d420fdcfca3a40d8d495fa1e6a7599",
+            "passes": true
+        },
+        {
+            "answer": "İ",
+            "input": "i̇",
+            "sensitive": true,
+            "note": "sensitive: no lowercasing",
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "İ",
+            "normalized_input": "i̇",
+            "verifier_hex": "bfa18b4c14bc7fd8e66fbf984a1a57567e7bb4df464d4696085ce1ff64c11628",
+            "passes": false
+        },
+        {
+            "answer": "ÉÉ",
+            "input": "éé",
+            "sensitive": false,
+            "note": "a multi-character alphabet entry with non-ASCII letters",
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "éé",
+            "normalized_input": "éé",
+            "verifier_hex": "6a0c8a2d871b7a1c3382157ff26df1faa5369235fb47bdf4af9f685e1167c671",
+            "passes": true
+        },
+        {
+            "answer": "0",
+            "input": "0",
+            "sensitive": false,
+            "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+            "id": "AAECAwQFBgcICQoLDA0ODw",
+            "profile": "default",
+            "normalized_answer": "0",
+            "normalized_input": "0",
+            "verifier_hex": "388717dcba565a852b890eb860872b1f02e9a7d4b9d7cd8dfc654507e62854e6",
+            "passes": true
+        }
+    ],
+    "profile_binding": {
+        "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "id": "AAECAwQFBgcICQoLDA0ODw",
+        "answer": "abc",
+        "verifier_default_hex": "04f134c2bd2ba8948280ab24db236a1fd0a3ff0a14a74ce66f8473bc56c4f4a2",
+        "verifier_contact_hex": "e3c6330a0205885698207c0edeb9f1dd0aad49a59f00f844dffb3180b0c7a7e7"
+    },
+    "previous_key": {
+        "app_key": "base64:AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "previous_keys": [
+            "base64:QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI="
+        ],
+        "id": "AAECAwQFBgcICQoLDA0ODw",
+        "profile": "default",
+        "answer": "abc",
+        "issued_with": "base64:QkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkI=",
+        "verifier_hex": "ddb38c062fa15ecdb5aadf2d0bc2bbc90ec09e24b35bfe60000180d267a35746",
+        "passes": true
+    }
+}

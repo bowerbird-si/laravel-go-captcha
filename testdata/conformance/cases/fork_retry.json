@@ -1,0 +1,101 @@
+{
+    "group": "fork_retry",
+    "cases": [
+        {
+            "id": "fork_wrong_then_correct",
+            "description": "A common fork whose session check forgets the cache entry and ignores whether it existed: a wrong answer leaves the challenge, the next correct answer passes.",
+            "fork": true,
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "literal": "zzzzzzz"
+                    },
+                    "php": false
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": true
+                },
+                {
+                    "op": "session_has",
+                    "php": false
+                }
+            ]
+        },
+        {
+            "id": "fork_no_deadline",
+            "description": "In that fork the session check passes after expire.",
+            "fork": true,
+            "freeze_time": true,
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "image",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "travel",
+                    "seconds": 3600,
+                    "php": null
+                },
+                {
+                    "op": "check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "php": true
+                }
+            ]
+        },
+        {
+            "id": "fork_api_still_expires",
+            "description": "In that fork the API check still pulls the expiring cache entry.",
+            "fork": true,
+            "freeze_time": true,
+            "steps": [
+                {
+                    "op": "issue",
+                    "via": "api",
+                    "profile": "default",
+                    "as": "a",
+                    "php": {
+                        "status": 200
+                    }
+                },
+                {
+                    "op": "travel",
+                    "seconds": 61,
+                    "php": null
+                },
+                {
+                    "op": "api_check",
+                    "value": {
+                        "from": "a"
+                    },
+                    "key": {
+                        "key_of": "a"
+                    },
+                    "profile": "default",
+                    "php": false
+                }
+            ]
+        }
+    ]
+}

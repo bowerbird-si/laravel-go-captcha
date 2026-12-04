@@ -25,9 +25,7 @@ const subkeyLabel = "laravel-captcha/v1/verifier"
 //	subkey   = HMAC-SHA256(appKey, "laravel-captcha/v1/verifier")
 //	verifier = HMAC-SHA256(subkey, u32be(len id) ‖ id ‖ u32be(len profile) ‖ profile ‖ u32be(len answer) ‖ answer)
 func Verifier(appKey []byte, id, profile, answer string) []byte {
-	sub := hmac.New(sha256.New, appKey)
-	sub.Write([]byte(subkeyLabel))
-	mac := hmac.New(sha256.New, sub.Sum(nil))
+	mac := hmac.New(sha256.New, subkey(appKey))
 	for _, part := range []string{id, profile, answer} {
 		var size [4]byte
 		binary.BigEndian.PutUint32(size[:], uint32(len(part)))
@@ -36,6 +34,14 @@ func Verifier(appKey []byte, id, profile, answer string) []byte {
 	}
 
 	return mac.Sum(nil)
+}
+
+// subkey derives the verifier key from the application key.
+func subkey(appKey []byte) []byte {
+	sub := hmac.New(sha256.New, appKey)
+	sub.Write([]byte(subkeyLabel))
+
+	return sub.Sum(nil)
 }
 
 // Normalize prepares a submitted or generated answer for [Verifier]. It
