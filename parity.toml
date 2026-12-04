@@ -17,7 +17,7 @@ source = "github.com/bowerbird-si/laravel-rust-captcha@fbc7eab7e4ba0b476014a0c83
 path = "testdata/conformance"
 
 [parity]
-level = "full"
+level = "core"
 verified = 2026-12-04
 
 [[ability]]
@@ -34,11 +34,7 @@ tests = [
 id = "captcha.config.characters.array"
 upstream = "Global characters array"
 status = "covered"
-tests = [
-  "conformance_test.go::TestShippedProfilesMatchPHP",
-  "answer_test.go::TestAnswersMatchPHP",
-  "config_test.go::TestAlphabetLimits",
-]
+tests = ["alpha_profiles_test.go::TestProfileCharactersDriveIssuance", "answer_test.go::TestAnswersMatchPHP", "config_test.go::TestAlphabetLimits"]
 
 [[ability]]
 id = "captcha.config.characters.string"
@@ -76,10 +72,7 @@ tests = ["conformance_test.go::TestShippedProfilesMatchPHP"]
 id = "captcha.config.profile_replace"
 upstream = "Application profiles replace shipped profiles in full"
 status = "covered"
-tests = [
-  "security_test.go::TestAnswersAndVerifiersStayOffTheWire",
-  "security_test.go::TestDefaultFailureLimitOnUnlimitedMath",
-]
+tests = ["alpha_profiles_test.go::TestProfileReplacementReachesIssuance"]
 
 [[ability]]
 id = "captcha.config.profile_defaults"
@@ -226,7 +219,7 @@ tests = [
 id = "captcha.config.bg_color"
 upstream = "bgColor"
 status = "covered"
-tests = ["draw/golden_test.go::TestFillAndInvert"]
+tests = ["draw/alpha_render_test.go::TestTransparentCanvasCompositesOverWhite", "draw/golden_test.go::TestFillAndInvert"]
 
 [[ability]]
 id = "captcha.draw.contrast"
@@ -274,19 +267,13 @@ tests = [
 id = "captcha.config.text_left_padding"
 upstream = "textLeftPadding"
 status = "covered"
-tests = [
-  "conformance_test.go::TestShippedProfilesMatchPHP",
-  "testdata/conformance/cases/profiles.json#math_length_5_overflows",
-]
+tests = ["alpha_profiles_test.go::TestProfileTextLeftPaddingMovesRenderedGlyphs", "testdata/conformance/cases/profiles.json#math_length_5_overflows"]
 
 [[ability]]
 id = "captcha.config.margin_top"
 upstream = "marginTop"
 status = "covered"
-tests = [
-  "conformance_test.go::TestShippedProfilesMatchPHP",
-  "draw/golden_test.go::TestGoldenProfiles/default",
-]
+tests = ["alpha_profiles_test.go::TestProfileMarginTopMovesRenderedGlyphs", "conformance_test.go::TestShippedProfilesMatchPHP"]
 
 [[ability]]
 id = "captcha.config.profile_characters"
@@ -301,16 +288,13 @@ tests = [
 id = "captcha.config.profile_fonts"
 upstream = "Profile fonts"
 status = "covered"
-tests = [
-  "testdata/conformance/cases/profiles.json#profile_fonts_list",
-  "draw/assets_test.go::TestAssetCache",
-]
+tests = ["alpha_profiles_test.go::TestProfileFontsChangeRenderedGlyphs", "testdata/conformance/cases/profiles.json#profile_fonts_list"]
 
 [[ability]]
 id = "captcha.config.profile_backgrounds"
 upstream = "Profile backgrounds"
 status = "covered"
-tests = ["draw/assets_test.go::TestAssetCache"]
+tests = ["alpha_profiles_test.go::TestProfileBackgroundsChangeRenderedPixels"]
 
 [[ability]]
 id = "captcha.config.profile_directories"
@@ -433,10 +417,7 @@ tests = ["answer_test.go::TestAnswersMatchPHP"]
 id = "captcha.generate.lowercase"
 upstream = "Lowercase unless sensitive"
 status = "covered"
-tests = [
-  "answer_test.go::TestAnswersMatchPHP/default",
-  "answer_test.go::TestAnswersMatchPHP/inverse",
-]
+tests = ["alpha_profiles_test.go::TestIssuedAnswerUsesFullLowercase", "answer_test.go::TestAnswersMatchPHP/default"]
 
 [[ability]]
 id = "captcha.generate.verifier"
@@ -470,7 +451,7 @@ tests = [
 id = "captcha.generate.no_deadline"
 upstream = "The upstream fork ignores session expiry"
 status = "diverged"
-reason = "Allow no verification deadline while bounding storage with retention. The same policy applies to both modes."
+reason = "A NoDeadline challenge has no verification deadline, and is removed after Config.NoDeadlineLifetime (24 hours by default); the same policy applies to session and keyed challenges."
 tests = [
   "testdata/conformance/cases/fork_retry.json#fork_no_deadline",
   "testdata/conformance/cases/fork_retry.json#fork_api_still_expires",
@@ -509,7 +490,7 @@ tests = [
 id = "captcha.check.latest"
 upstream = "Only the newest image counts across the session"
 status = "diverged"
-reason = "Use one current challenge per session and profile so forms for different profiles are independent."
+reason = "A newer image replaces the open challenge of the same session and profile, so the older image's answer fails; PHP kept one challenge per session for every profile."
 tests = [
   "testdata/conformance/cases/session.json#older_image_answer",
   "testdata/conformance/cases/session.json#latest_image_answer",
@@ -559,45 +540,32 @@ tests = [
 id = "captcha.draw.canvas"
 upstream = "Canvas, resized background, and drawing on the background image"
 status = "covered"
-tests = [
-  "draw/assets_test.go::TestAssetCache",
-  "draw/golden_test.go::TestGoldenProfiles/default",
-  "draw/golden_test.go::TestFillAndInvert",
-]
+tests = ["draw/alpha_render_test.go::TestTransparentCanvasCompositesOverWhite", "draw/filter_test.go::TestFiltersMatchGD", "draw/golden_test.go::TestGoldenProfiles/default"]
 
 [[ability]]
 id = "captcha.draw.glyphs"
 upstream = "Random font, size, colour and angle per glyph"
 status = "covered"
-tests = [
-  "draw/golden_test.go::TestGoldenProfiles/default",
-  "draw/golden_test.go::TestGoldenProfiles/flat",
-]
+tests = ["draw/vector_test.go::TestGlyphBoundsMatchGD", "draw/golden_test.go::TestGoldenProfiles/default"]
 
 [[ability]]
 id = "captcha.draw.spacing"
 upstream = "Text spacing divides by length"
 status = "diverged"
-reason = "Divide by the drawn text length when it differs so math expressions fit the canvas."
+reason = "When the drawn text is longer than Length, as in math profiles, the step divides by the drawn length so every character starts inside the canvas; PHP divided by Length."
 tests = ["testdata/conformance/cases/profiles.json#math_length_5_overflows"]
 
 [[ability]]
 id = "captcha.draw.lines"
 upstream = "Draw lines + 1 lines, including off-canvas starts"
 status = "covered"
-tests = [
-  "draw/golden_test.go::TestGoldenProfiles/default",
-  "draw/golden_test.go::TestGoldenProfiles/flat",
-]
+tests = ["draw/alpha_render_test.go::TestRenderedLineCountAndColor"]
 
 [[ability]]
 id = "captcha.draw.order"
 upstream = "Filter and draw order"
 status = "covered"
-tests = [
-  "draw/golden_test.go::TestGoldenProfiles/inverse",
-  "draw/golden_test.go::TestFillAndInvert",
-]
+tests = ["draw/alpha_render_test.go::TestRenderedFilterOrderWithInvert", "draw/golden_test.go::TestGoldenProfiles/inverse"]
 
 [[ability]]
 id = "captcha.draw.jpeg"
@@ -628,7 +596,7 @@ tests = [
 id = "captcha.facade.profile_state"
 upstream = "Captcha::configure can leak previous profile settings"
 status = "diverged"
-reason = "Resolve each profile fresh to prevent settings leaking between calls."
+reason = "Each issue reads the profile's configured settings, so nothing set while issuing one profile carries into the next; PHP's facade kept the previous profile's keys."
 tests = ["testdata/conformance/cases/profiles.json#facade_profile_leak"]
 
 [[ability]]

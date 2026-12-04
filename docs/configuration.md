@@ -65,6 +65,23 @@ cfg, err := captcha.ParsePHPConfig(data)
 
 Paths into `vendor/mews/captcha/assets` map to the bundled assets; any other path must exist.
 
+## A custom renderer
+
+The images are drawn by the package's own pipeline, which follows mews/captcha's. To draw them yourself,
+set `Config.Renderer`:
+
+```go
+captcha.New(func(cfg *captcha.Config) {
+	cfg.Renderer = myRenderer{}
+})
+```
+
+`Render(ctx, profile, settings, text)` returns a JPEG; the package refuses any other output. It is called
+by several requests at once, within the render limit below, and `ctx` carries the request's deadline.
+
+`(*Captcha).Config()` returns a copy of the settings the package registered with, so changing it has no
+effect.
+
 ## Fonts and backgrounds
 
 The six fonts and twelve backgrounds of mews/captcha are bundled with their licences. To build without

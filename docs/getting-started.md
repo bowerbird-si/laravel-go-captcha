@@ -130,4 +130,19 @@ ok, err := captcha.CheckKey(r, key, value, "default")
 ```
 
 An error means the check couldn't run, for example because the store didn't answer. Treat it as a failed
-captcha.
+captcha. `captcha.ErrTooManyFailures` means the client gave too many wrong answers this minute, and
+`captcha.ErrContended` that the challenge kept changing while it was checked; both can be shown as "try
+again".
+
+For more detail, ask the package for the verdict:
+
+```go
+v, err := captcha.From(r).CheckSession(r, value)
+switch v.Kind {
+case captcha.Passed:
+case captcha.Wrong: // v.Remaining attempts are left, or -1 when unlimited
+case captcha.Expired, captcha.Exhausted, captcha.Missing, captcha.ProfileMismatch:
+}
+```
+
+`CheckKeyed` does the same for a keyed challenge.
