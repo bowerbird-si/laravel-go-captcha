@@ -1,0 +1,78 @@
+package captcha
+
+import (
+	"errors"
+	"net/http"
+
+	laravel "go.laravel.com"
+	"go.laravel.com/config"
+	"go.laravel.com/routing"
+	"go.laravel.com/web"
+)
+
+func (c *Captcha) routes(app *laravel.Registrar) {
+	// The image route needs the session: it is PHP's session mode.
+	app.Web(func(route *routing.Router, _ *config.Config) {
+		route.Get("/captcha/{profile?}", c.imageRoute).Name("captcha.image")
+	})
+	// The keyed route runs without the web group, so it never loads or
+	// writes a session.
+	app.Bare(func(route *routing.Router, _ *config.Config) {
+		route.Get("/captcha/api/{profile?}", c.apiRoute).Name("captcha.api")
+	})
+}
+
+func imageHeaders(res *web.Response) *web.Response {
+	res.Header.Set("Content-Type", "image/jpeg")
+	res.Header.Set("Content-Disposition", `inline; filename="image.jpg"`)
+	res.Header.Set("Cache-Control", "no-store")
+
+	return res
+}
+
+// imageRoute answers GET /captcha/{profile?} with a JPEG, like PHP.
+func (c *Captcha) imageRoute(r *web.Request) *web.Response {
+	name, p, ok := c.profile(r.PathValue("profile"))
+	if !ok {
+		return web.Abort(http.StatusNotFound)
+	}
+	if r.Method == http.MethodHead {
+		return imageHeaders(&web.Response{Status: http.StatusOK, Header: http.Header{}})
+	}
+	if !r.HasSession() {
+		return web.Fail(errors.New("captcha: the image route has no session: keep it in the web middleware group"))
+	}
+	text, err := c.issueSession(r, name, p)
+	if err != nil {
+		return web.Fail(err)
+	}
+	img, err := c.renderer.Render(p, text)
+	if err != nil {
+		return web.Fail(err)
+	}
+
+	return imageHeaders(&web.Response{Status: http.StatusOK, Header: http.Header{}, Body: img})
+}
+
+// apiRoute answers GET /captcha/api/{profile?} with {sensitive, key, img}, as
+// PHP's API route does, except that key is an opaque id.
+func (c *Captcha) apiRoute(r *web.Request) *web.Response {
+	name, _, ok := c.profile(r.PathValue("profile"))
+	if !ok {
+		return web.Abort(http.StatusNotFound)
+	}
+	if r.Method == http.MethodHead {
+		res := &web.Response{Status: http.StatusOK, Header: http.Header{}}
+		res.Header.Set("Content-Type", "application/json")
+		res.Header.Set("Cache-Control", "no-store")
+
+		return res
+	}
+	ch, err := c.Issue(r, name)
+	if err != nil {
+		return web.Fail(err)
+	}
+	res := web.JSON(map[string]any{"sensitive": ch.Sensitive, "key": ch.Key, "img": ch.DataURI()})
+
+	return ch.NoStore(res)
+}

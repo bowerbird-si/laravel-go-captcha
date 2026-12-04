@@ -76,10 +76,13 @@ type Issue struct {
 	Lifetime  time.Duration
 }
 
-// Create stores a new challenge under key and returns its record. Keyed
-// challenges are added only if the key is free; session challenges replace
-// the previous one for the same session and profile.
-func Create(ctx context.Context, store Store, key string, appKey []byte, in Issue, now time.Time) (Record, error) {
+// ErrExists is returned when a keyed challenge's key is already taken.
+var ErrExists = errors.New("challenge: a challenge with this id already exists")
+
+// Create stores a new challenge under keyFor(its id) and returns its record.
+// Keyed challenges are added only if the key is free; session challenges
+// replace the previous one for the same session and profile.
+func Create(ctx context.Context, store Store, keyFor func(id string) string, appKey []byte, in Issue, now time.Time) (Record, error) {
 	if in.Lifetime <= 0 {
 		return Record{}, fmt.Errorf("challenge: lifetime %v must be positive", in.Lifetime)
 	}
@@ -103,18 +106,18 @@ func Create(ctx context.Context, store Store, key string, appKey []byte, in Issu
 		return Record{}, err
 	}
 	if in.Mode == Keyed {
-		added, err := store.Add(ctx, key, raw, in.Lifetime)
+		added, err := store.Add(ctx, keyFor(r.ID), raw, in.Lifetime)
 		if err != nil {
 			return Record{}, err
 		}
 		if !added {
-			return Record{}, errors.New("challenge: a challenge with this id already exists")
+			return Record{}, ErrExists
 		}
 
 		return r, nil
 	}
 
-	return r, store.Put(ctx, key, raw, in.Lifetime)
+	return r, store.Put(ctx, keyFor(r.ID), raw, in.Lifetime)
 }
 
 // Check answers the challenge stored under key and commits the decision with
