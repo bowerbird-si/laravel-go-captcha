@@ -1,7 +1,8 @@
 # Configuration
 
-Laravel for Go has no config files: the package reads a few environment variables when it registers, and
-you change everything else in code, in the function you pass to `captcha.New`.
+Configure `laravel-go-captcha` with environment variables and Go profile callbacks passed to `captcha.New`.
+
+Laravel for Go has no config files: the package reads environment variables when it registers, and you change everything else in code inside the callback passed to `captcha.New`.
 
 ## Environment
 
