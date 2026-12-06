@@ -146,3 +146,11 @@ case captcha.Expired, captcha.Exhausted, captcha.Missing, captcha.ProfileMismatc
 ```
 
 `CheckKeyed` does the same for a keyed challenge.
+
+## Next steps
+
+- Customize profiles, alphabets, and environment variables in [Configuration](configuration.md).
+- Wire session forms and stateless keyed APIs in [Forms and keyed challenges](forms-and-keyed.md).
+- Review production store requirements in [Security and deployment](security-and-deployment.md).
+- Record answers in tests with [Testing](testing.md) and browse recipes in the [Cookbook](cookbook.md).
+- Diagnose store, quota, and `Verdict` issues in [Troubleshooting](troubleshooting.md).

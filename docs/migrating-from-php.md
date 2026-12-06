@@ -2,6 +2,28 @@
 
 Each mews/captcha call and its Go equivalent, followed by every place where the Go port behaves differently.
 
+## Side-by-side example
+
+PHP (`mews/captcha`):
+
+```php
+$request->validate([
+    'message' => 'required',
+    'captcha' => 'required|captcha',
+]);
+```
+
+Go (`laravel-go-captcha`):
+
+```go
+failures, err := validation.Validate(r.Context(), &form,
+	rule.Field(&form.Message, rule.Required),
+	rule.Field(&form.Captcha, rule.Required, captcha.Rule(r)),
+)
+```
+
+## Call mapping
+
 | PHP | Go |
 | --- | --- |
 | `'captcha' => 'required\|captcha'` | `rule.Field(&f.Captcha, rule.Required, captcha.Rule(r))` |
@@ -61,3 +83,9 @@ These differences are deliberate. Each one is tested against the PHP behaviour.
 
 To move a config file, export it with `json_encode(config('captcha'))` and read it with
 `captcha.ParsePHPConfig`.
+
+## Next steps
+
+- Configure profiles and environment variables in [Configuration](configuration.md).
+- Set up production shared stores in [Security and deployment](security-and-deployment.md).
+- Copy tested session and keyed API examples from the [Cookbook](cookbook.md).
