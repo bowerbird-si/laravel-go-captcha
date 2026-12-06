@@ -16,6 +16,11 @@ captcha with application throttling, and offer an accessible alternative.
   store keeps only an HMAC verifier bound to the challenge id and profile, compared in constant time.
   Answers never appear in responses, headers, cookies, the session or flashed input
   (`security_test.go::TestAnswersAndVerifiersStayOffTheWire`). Images are `Cache-Control: no-store`.
+  The shared bot-protection recipe registers `challenge` with `DontFlash` so binding errors can't
+  flash the submitted value before the rule runs (`TestSharedFieldExcludedFromSessionFlashOnBindingError`).
+- **Disabled validation.** Plain rules accept submissions when captcha is disabled for PHP compatibility.
+  Use `FailClosedWhenDisabled()` where disabling the driver must reject submissions instead
+  (`TestDisabledRulePolicy`, `TestFailClosedRulesWithCaptchaDisabled`).
 - **Replay and cross-profile use.** Each challenge is bound to its mode and profile. A check consumes it
   with a compare-and-swap: of many simultaneous correct answers exactly one passes, on SQLite, Postgres and
   Redis (`store_test.go`, `redis_test.go`). A wrong mode or profile doesn't consume it. Missing records,
