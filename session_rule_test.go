@@ -245,3 +245,32 @@ func TestCookbookBotProtection(t *testing.T) {
 		t.Fatal("unknown driver did not return a configuration error")
 	}
 }
+
+func TestSharedFieldExcludedFromSessionFlashOnBindingError(t *testing.T) {
+	session, err := challengeRule("captcha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	pkg := newTestCaptcha(func(cfg *captcha.Config) {
+		cfg.SingleProcess = true
+		cfg.Field = "challenge"
+	})
+	client := laraveltest.New(t, laravel.Options{
+		Packages: []laravel.Package{pkg},
+		Routes: laravel.Routes{
+			Web: func(route *routing.Router, _ *config.Config) {
+				route.Get("/contact", func(r *web.Request) *web.Response { return web.Text("form") })
+				route.Post("/shared", sharedRuleHandler(session))
+			},
+		},
+	})
+	// A non-string JSON value fails struct binding before the captcha rule runs;
+	// setting Config.Field (or web.Errors.DontFlash) still keeps it out of flashed input.
+	client.From("/contact").
+		WithHeader("Accept", "text/html").
+		PostBody("/shared", "application/json", []byte(`{"challenge":["secret-value"],"message":"hello"}`)).
+		AssertRedirect("/contact").
+		AssertInvalid("challenge").
+		AssertSessionHasInput("message", "hello").
+		AssertSessionMissingInput("challenge")
+}

@@ -42,7 +42,11 @@ Keep the form the same when deployment configuration selects a different challen
 switches between session and keyed captcha and adds no provider dependencies.
 
 1. **One answer field.** Every widget submits its answer or token as `challenge`, and the form
-   displays validation errors under that name. A driver can submit extra fields such as `captcha_key`.
+   displays validation errors under that name. Set `cfg.Field = "challenge"` on `captcha.New(...)`
+   (or add `"challenge"` to `web.Errors.DontFlash` if other forms still use `captcha`, or when
+   another driver runs without the captcha package) so `challenge` is never flashed into the
+   session on an HTML redirect, even if a binding error rejects the request before the captcha rule
+   runs. A driver can submit extra fields such as `captcha_key`.
 2. **One fail-closed rule.** Select an implicit `validation.Rule` from trusted application config,
    never from submitted data. Reject an unknown driver at startup. Opt into
    `FailClosedWhenDisabled()` so a disabled captcha cannot let submissions through.
