@@ -94,7 +94,8 @@ Each challenge is a record in a cache store. A check consumes it with an atomic 
 simultaneous correct answers exactly one passes. The store must therefore be shared by every process of
 your application:
 
-- **Redis** and the **database** cache on Postgres or on a SQLite file of its own are tested and accepted.
+- **Redis** and the **database** cache on Postgres are tested and accepted. The database cache on SQLite
+  needs a file of its own and, in production, `Config.TrustStore = true`.
 - `discard` and `failover` are refused when the application starts.
 - `memory` is refused unless `CAPTCHA_SINGLE_PROCESS=true`.
 - Any other store, including a custom one registered under a built-in name, needs `Config.TrustStore = true`.
