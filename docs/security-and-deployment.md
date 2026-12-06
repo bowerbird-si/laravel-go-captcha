@@ -34,7 +34,8 @@ When no client IP is attached to the context (for example a direct `CheckKey` ca
 
 ## Disabling captchas and minimal builds
 
-- **`CAPTCHA_DISABLE=true` / `cfg.Disable = true`:** validation rules (`Rule`, `Keyed`, `KeyedWith`) pass automatically, `Issue` returns a disabled error, `Image` returns `404`, and direct `Check*` calls return `Missing` / `false`. For tests, prefer `captchatest.Record` (testing real captcha flows) or `captchatest.Disable()`.
+- **`CAPTCHA_DISABLE=true` / `cfg.Disable = true`:** plain rules (`Session`, `Rule`, `Keyed`, `KeyedWith`) pass automatically as in PHP. `Issue` returns a disabled error, `Image` returns `404`, and direct `Check*` calls return `Missing` / `false`.
+- **Mandatory bot protection:** add `.FailClosedWhenDisabled()` to the selected session or keyed rule. When disabled, it returns the ordinary validation failure even without a session and logs a warning without logging the answer. Don't switch drivers based on submitted fields or retry failed verification with another driver. For real verification in tests, use `captchatest.Record`.
 - **Omitting bundled assets:** build with `-tags captcha_noassets` to strip the bundled fonts and backgrounds (`assets.FS()` returns `nil`) when supplying your own `Config.AssetFS` or local files.
 - **Caching responses:** never cache HTML or JSON pages that embed keyed challenges; wrap responses with `ch.NoStore(resp)`.
 

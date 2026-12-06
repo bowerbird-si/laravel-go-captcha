@@ -17,6 +17,7 @@ import (
 	"go.laravel.com/validation"
 	"go.laravel.com/validation/rule"
 	"go.laravel.com/web"
+	"go.laravel.com/webtest"
 
 	captcha "github.com/bowerbird-si/laravel-go-captcha"
 	"github.com/bowerbird-si/laravel-go-captcha/captchatest"
@@ -27,11 +28,11 @@ type cookbookContactForm struct {
 	Captcha string `json:"captcha"`
 }
 
-func (f *cookbookContactForm) Rules(r *web.Request) (validation.Rules, error) {
+func (f *cookbookContactForm) Rules() validation.Rules {
 	return validation.For(
 		f,
-		rule.Field(&f.Captcha, rule.Required, captcha.Rule(r).Profile("contact")),
-	), nil
+		rule.Field(&f.Captcha, rule.Required, captcha.Session().Profile("contact")),
+	)
 }
 
 type cookbookKeyedForm struct {
@@ -44,6 +45,28 @@ func (f *cookbookKeyedForm) Rules() validation.Rules {
 		f,
 		rule.Field(&f.Captcha, rule.Required, captcha.Keyed()),
 	)
+}
+
+func challengeRule(driver string) (validation.Rule, error) {
+	switch driver {
+	case "captcha":
+		return captcha.Session().FailClosedWhenDisabled(), nil
+	case "keyed":
+		return captcha.Keyed().FailClosedWhenDisabled(), nil
+	default:
+		return nil, fmt.Errorf("unknown bot-protection driver %q", driver)
+	}
+}
+
+type botProtectedForm struct {
+	Message    string `json:"message"`
+	Challenge  string `json:"challenge"`
+	CaptchaKey string `json:"captcha_key"`
+	challenge  validation.Rule
+}
+
+func (f *botProtectedForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Challenge, f.challenge))
 }
 
 func TestCookbookFlowsAndRecorder(t *testing.T) {
@@ -131,6 +154,10 @@ func TestCookbookFlowsAndRecorder(t *testing.T) {
 	if !strings.Contains(page.Body.String(), `name="captcha_key"`) {
 		t.Fatalf("missing captcha_key input in %s", page.Body.String())
 	}
+
+	browser := webtest.New(t, app)
+	browser.Get("/captcha/contact").AssertOK()
+	browser.PostJSON("/contact", map[string]string{"captcha": rec.Answer(t, "contact")}).AssertOK()
 
 	// Keyed API + captchatest.Record
 	apiRes := httptest.NewRecorder()

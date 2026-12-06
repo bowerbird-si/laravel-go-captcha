@@ -17,7 +17,10 @@ An omitted URL profile selects `"default"`. The package also installs input midd
 
 ## Session forms (server-rendered HTML)
 
-Use the `captchaSrc` or `captchaImg` template helpers inside a form and attach `captcha.Rule(r)` on your form's `Rules(r *web.Request)` method:
+Use the `captchaSrc` or `captchaImg` template helpers inside a form and attach `captcha.Session()`
+in a parameterless `Rules() validation.Rules` method. Put the form and submission routes in the
+`web` middleware group. The rule reads the live session from the validation context and returns
+a configuration error if that context has no web request.
 
 ```html
 <form method="post">
@@ -33,13 +36,17 @@ type ContactForm struct {
 	Captcha string `json:"captcha"`
 }
 
-func (f *ContactForm) Rules(r *web.Request) (validation.Rules, error) {
+func (f *ContactForm) Rules() validation.Rules {
 	return validation.For(
 		f,
-		rule.Field(&f.Captcha, rule.Required, captcha.Rule(r).Profile("default")),
-	), nil
+		rule.Field(&f.Captcha, rule.Required, captcha.Session()),
+	)
 }
 ```
+
+Existing `Rules(r *web.Request) (validation.Rules, error)` methods can keep `captcha.Rule(r)`.
+Both rules default to the `"default"` profile. Use `.Profile("contact")` to require another
+profile and request that same profile in the image URL.
 
 `captchaImg` accepts alternating HTML attribute name/value pairs, for example `{{captchaImg "flat" "class" "security-code" "alt" "Security code"}}`.
 
@@ -61,6 +68,10 @@ func (f *APIForm) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Captcha, rule.Required, captcha.Keyed()))
 }
 ```
+
+All these rules pass by default when `CAPTCHA_DISABLE=true`, matching PHP's `disable` setting.
+Add `.FailClosedWhenDisabled()` to a session or keyed rule to reject in that case, as in the
+[shared bot-protection recipe](cookbook.md#switch-bot-protection-drivers-without-changing-your-form).
 
 ### Server-rendered keyed forms with refresh
 

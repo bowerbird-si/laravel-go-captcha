@@ -135,7 +135,8 @@ func PHPCharacters() []string {
 // Config is the package's settings. [New]'s configure functions change it
 // after the package reads the environment.
 type Config struct {
-	// Disable turns the captcha off: no routes, and every rule passes.
+	// Disable turns the captcha off: no routes, and rules pass unless they
+	// opt into FailClosedWhenDisabled.
 	// Issue returns an error, Image returns HTTP 404, and the direct checks
 	// return false. Src and Img still generate URLs and markup. CAPTCHA_DISABLE
 	// sets it.

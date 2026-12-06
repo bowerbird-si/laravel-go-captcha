@@ -8,11 +8,16 @@ Laravel for Go has no config files: the package reads environment variables when
 
 | Variable | Default | What it does |
 | --- | --- | --- |
-| `CAPTCHA_DISABLE` | `false` | Turns the captcha off: no routes, and every rule passes. |
+| `CAPTCHA_DISABLE` | `false` | Turns captcha off. No captcha routes are registered. Plain captcha rules pass. |
 | `CAPTCHA_STORE` | the default cache store | The cache store for challenges and the failure limit. |
 | `CAPTCHA_THROTTLE` | `30` | Images a client may request per minute, on every entry point. `0` turns it off. |
 | `CAPTCHA_FAILURES` | `10` | Wrong answers a client may give per minute and profile. `0` turns it off. |
 | `CAPTCHA_SINGLE_PROCESS` | `false` | Allows the process-local `memory` store, for an application that runs exactly one process. |
+
+Plain `Session()`, `Rule(r)`, `Keyed()` and `KeyedWith(key)` keep PHP's disabled-validation
+behaviour. Chain `.FailClosedWhenDisabled()` on any of them to get a validation error and a
+server warning when disabled. This per-rule option does not change route registration or
+other rules such as `rule.Required`.
 
 ## Profiles
 

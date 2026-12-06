@@ -2,11 +2,11 @@
 
 Tested Go recipes for contact forms, keyed JSON APIs, server-rendered keyed forms, PHP config import, direct `Verdict` checks and `captchatest.Record` tests.
 
-Each recipe runs under `go test ./...` in `cookbook_test.go` and `example_test.go`.
+Each recipe runs under `go test ./...` in `cookbook_test.go`, `session_rule_test.go` or `example_test.go`.
 
 ## Web contact form with a custom profile
 
-Configure a `"contact"` profile starting from `captcha.Defaults()` (never the zero-value `Profile{}`), mount the package and validate with `captcha.Rule(r).Profile("contact")`:
+Configure a `"contact"` profile starting from `captcha.Defaults()` (never the zero-value `Profile{}`), mount the package and validate with `captcha.Session().Profile("contact")`:
 
 ```go
 pkg := captcha.New(func(cfg *captcha.Config) {
@@ -24,17 +24,96 @@ type ContactForm struct {
 	Captcha string `json:"captcha"`
 }
 
-func (f *ContactForm) Rules(r *web.Request) (validation.Rules, error) {
+func (f *ContactForm) Rules() validation.Rules {
 	return validation.For(
 		f,
-		rule.Field(&f.Captcha, rule.Required, captcha.Rule(r).Profile("contact")),
-	), nil
+		rule.Field(&f.Captcha, rule.Required, captcha.Session().Profile("contact")),
+	)
 }
 ```
 
 Render `<img src="{{captchaSrc "contact"}}" alt="Security code">` in the form template.
 
 `SingleProcess` lets the `memory` cache store boot, even outside production. Drop it when the app uses Redis or a database cache; see [Troubleshooting](troubleshooting.md#boot-fails-with-a-memory-store-error-in-development-or-tests).
+
+## Switch bot-protection drivers without changing your form
+
+Keep the form the same when deployment configuration selects a different challenge. This example
+switches between session and keyed captcha and adds no provider dependencies.
+
+1. **One answer field.** Every widget submits its answer or token as `challenge`, and the form
+   displays validation errors under that name. A driver can submit extra fields such as `captcha_key`.
+2. **One fail-closed rule.** Select an implicit `validation.Rule` from trusted application config,
+   never from submitted data. Reject an unknown driver at startup. Opt into
+   `FailClosedWhenDisabled()` so a disabled captcha cannot let submissions through.
+3. **One template interface.** Have the form call application-owned `challengeWidget` and
+   `challengeScripts` partials. Use the same configured driver to select what they render, and
+   never prefill the answer from old input.
+
+Use the following with the captcha package installed and your form's GET and POST routes in the
+`web` middleware group, so either driver can be selected. Import `fmt`, `go.laravel.com/validation`,
+`go.laravel.com/validation/rule` and the captcha package.
+
+```go
+func challengeRule(driver string) (validation.Rule, error) {
+	switch driver {
+	case "captcha":
+		return captcha.Session().FailClosedWhenDisabled(), nil
+	case "keyed":
+		return captcha.Keyed().FailClosedWhenDisabled(), nil
+	default:
+		return nil, fmt.Errorf("unknown bot-protection driver %q", driver)
+	}
+}
+
+type botProtectedForm struct {
+	Message    string `json:"message"`
+	Challenge  string `json:"challenge"`
+	CaptchaKey string `json:"captcha_key"`
+	challenge  validation.Rule
+}
+
+func (f *botProtectedForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Challenge, f.challenge))
+}
+```
+
+Resolve `selected, err := challengeRule(driver)` before registering the routes and return any
+configuration error. In the POST handler initialize `f := botProtectedForm{challenge: selected}`
+and call `r.ValidateInto(&f)`. Forward a validation error with `web.Fail(err)`. A rejected challenge
+appears under `challenge` after an HTML redirect or in the JSON 422 response.
+
+Pass the configured driver as `.Driver` to the form view. For the keyed driver, issue the challenge
+in the GET handler as in the [server-rendered keyed form](#server-rendered-keyed-form-with-nostore-and-refresh-script)
+below, pass it as `.Captcha`, and mark the page `no-store`. The session driver just points to the
+built-in image route.
+
+```html
+{{define "challengeWidget"}}
+    {{if eq .Driver "captcha"}}
+        <img src="{{captchaSrc "default"}}" alt="Security code">
+    {{else if eq .Driver "keyed"}}
+        <div data-captcha-field>
+            {{captchaField .Captcha}}
+            <button type="button" data-captcha-refresh>New image</button>
+        </div>
+    {{end}}
+    <input name="challenge" autocomplete="off" required>
+{{end}}
+{{define "challengeScripts"}}
+    {{if eq .Driver "keyed"}}
+        <script src="{{vendorAsset "captcha" "refresh.js"}}"></script>
+    {{end}}
+{{end}}
+
+<form method="post">
+    {{csrfField}}
+    <textarea name="message"></textarea>
+    {{template "challengeWidget" .}}
+    <button>Send</button>
+</form>
+{{template "challengeScripts" .}}
+```
 
 ## Sessionless keyed API for SPAs and mobile apps
 

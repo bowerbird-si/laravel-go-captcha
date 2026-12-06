@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"sync"
@@ -19,16 +20,21 @@ import (
 // "validation.captcha".
 const DefaultMessage = "The :attribute is incorrect."
 
-// SessionRule checks the session challenge, PHP's `captcha` rule. Build it in
-// the form's Rules(r *web.Request) method, because a rule's context can't
-// reach the session.
+// SessionRule checks the session challenge, PHP's `captcha` rule. Use [Session]
+// in the web middleware group or [Rule] to supply the request explicitly.
 type SessionRule struct {
-	r       *web.Request
-	profile string
+	r                      *web.Request
+	profile                string
+	failClosedWhenDisabled bool
 }
 
-// Rule returns the session rule for r. It requires the "default" profile
-// unless Profile names another.
+// Session returns PHP's `captcha` rule for parameterless form Rules methods.
+// It finds the session request in the web middleware group and requires the
+// "default" profile unless Profile names another.
+func Session() SessionRule { return SessionRule{} }
+
+// Rule returns PHP's `captcha` rule for the supplied request. It requires the
+// "default" profile unless Profile names another.
 func Rule(r *web.Request) SessionRule {
 	return SessionRule{r: r}
 }
@@ -40,8 +46,15 @@ func (s SessionRule) Profile(name string) SessionRule {
 	return s
 }
 
-// Implicit makes the rule run for a missing or blank value, which fails. PHP's
-// rule passed a missing captcha when `required` was left out.
+// FailClosedWhenDisabled returns a copy that rejects submissions when captcha
+// is disabled, instead of passing them as PHP's `captcha` rule does.
+func (s SessionRule) FailClosedWhenDisabled() SessionRule {
+	s.failClosedWhenDisabled = true
+	return s
+}
+
+// Implicit makes the rule run for a missing or blank value, which fails when
+// captcha is enabled. PHP's rule passed a missing captcha without `required`.
 func (SessionRule) Implicit() bool { return true }
 
 // Validate checks the answer.
@@ -50,16 +63,24 @@ func (s SessionRule) Validate(ctx context.Context, field validation.Field) error
 	input := requestCaptchaInput(ctx)
 	input.redact(field.Path)
 	if c.cfg.Disable {
+		if s.failClosedWhenDisabled {
+			slog.WarnContext(ctx, "captcha: rejecting submission because session captcha is disabled")
+			return field.Fail(DefaultMessage)
+		}
 		return nil
 	}
-	if s.r == nil {
-		return errors.New("captcha: captcha.Rule needs the request: build it in Rules(r *web.Request)")
+	req := s.r
+	if req == nil {
+		req = requestFrom(ctx)
+	}
+	if req == nil {
+		return errors.New("captcha: captcha.Session needs the web middleware group (StartSession), or pass the request with captcha.Rule(r)")
 	}
 	value := input.answer(field)
 	if value == "" {
 		return field.Fail(DefaultMessage)
 	}
-	v, err := c.CheckSession(s.r, value, WithProfile(cmp.Or(s.profile, "default")))
+	v, err := c.CheckSession(req.WithContext(ctx), value, WithProfile(cmp.Or(s.profile, "default")))
 
 	return verdictError(field, v, err)
 }
@@ -68,8 +89,9 @@ func (s SessionRule) Validate(ctx context.Context, field validation.Field) error
 // challenge id from the key field (captcha_key unless Config.KeyField says
 // otherwise), or from KeyedWith.
 type KeyedRule struct {
-	key     *string
-	profile string
+	key                    *string
+	profile                string
+	failClosedWhenDisabled bool
 }
 
 // Keyed returns the keyed rule. It requires the "default" profile unless
@@ -86,7 +108,15 @@ func (k KeyedRule) Profile(name string) KeyedRule {
 	return k
 }
 
-// Implicit makes the rule run for a missing or blank value, which fails.
+// FailClosedWhenDisabled returns a copy that rejects submissions when captcha
+// is disabled, instead of passing them as PHP's `captcha_api` rule does.
+func (k KeyedRule) FailClosedWhenDisabled() KeyedRule {
+	k.failClosedWhenDisabled = true
+	return k
+}
+
+// Implicit makes the rule run for a missing or blank value, which fails when
+// captcha is enabled.
 func (KeyedRule) Implicit() bool { return true }
 
 // Validate checks the answer.
@@ -97,6 +127,10 @@ func (k KeyedRule) Validate(ctx context.Context, field validation.Field) error {
 	input.redact(field.Path)
 	input.redact(keyField.Path)
 	if c.cfg.Disable {
+		if k.failClosedWhenDisabled {
+			slog.WarnContext(ctx, "captcha: rejecting submission because keyed captcha is disabled")
+			return field.Fail(DefaultMessage)
+		}
 		return nil
 	}
 	value := input.answer(field)
@@ -246,7 +280,9 @@ func (in *captchaInput) redact(path string) {
 }
 
 func scrubCaptchaInput(r *web.Request, next web.Next) *web.Response {
-	res := next(r)
+	// WithContext shares request state, including the session loaded by
+	// StartSession. Validation can reach that session through its own context.
+	res := next(r.WithContext(context.WithValue(r.Context(), webRequestKey{}, r)))
 	// Next has finished validation redirects and WithInput responses. The
 	// outer StartSession middleware has yet to save the resulting flash data.
 	if in := requestCaptchaInput(r); in != nil && r.HasSession() {

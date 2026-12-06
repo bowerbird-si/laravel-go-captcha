@@ -56,6 +56,13 @@ func From(ctx context.Context) *Captcha {
 	return laravel.ServicesOf[*Captcha](ctx)
 }
 
+type webRequestKey struct{}
+
+func requestFrom(ctx context.Context) *web.Request {
+	r, _ := ctx.Value(webRequestKey{}).(*web.Request)
+	return r
+}
+
 // Config returns a copy of the active settings, corresponding to PHP's
 // config/captcha.php. The renderer and filesystem are shared dependencies.
 func (c *Captcha) Config() Config {

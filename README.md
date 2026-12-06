@@ -35,6 +35,10 @@ func (f *ContactForm) Rules(r *web.Request) (validation.Rules, error) {
 The same code is in [`example_test.go`](example_test.go); CI runs it. The [guide](docs/index.md) covers
 keyed captchas for APIs, profiles and testing.
 
+On web routes, use `captcha.Session()` in a parameterless `Rules() validation.Rules` method.
+For a rule that must reject submissions when captcha is disabled, see the
+[shared bot-protection recipe](docs/cookbook.md#switch-bot-protection-drivers-without-changing-your-form).
+
 ## PHP parity
 
 <!-- kit:parity -->
@@ -86,7 +90,7 @@ See the [guide](docs/index.md): [getting started](docs/getting-started.md),
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
-107 tests · 44 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
+113 tests · 44 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
 <!-- kit:related -->

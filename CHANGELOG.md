@@ -1,6 +1,13 @@
 # Changelog
 
-## Unreleased
+## [Unreleased]
+
+### Added
+
+- `captcha.Session()` validates a session challenge in parameterless `Rules()` methods on web
+  routes. `captcha.Rule(r)` remains available for forms that pass the request explicitly.
+- `FailClosedWhenDisabled()` on session and keyed rules rejects submissions when captcha is
+  disabled. Plain rules still pass as in mews/captcha. See the [bot-protection recipe](docs/cookbook.md#switch-bot-protection-drivers-without-changing-your-form).
 
 ## [0.1.0] - 2026-12-04
 
