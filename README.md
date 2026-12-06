@@ -89,6 +89,14 @@ See the [guide](docs/index.md): [getting started](docs/getting-started.md),
 107 tests · 44 PHP fixtures · 4 fuzz targets (counted by `kit readme`)
 <!-- /kit:counts -->
 
+<!-- kit:related -->
+## Related packages
+
+- [`laravel-rust-captcha`](https://github.com/bowerbird-si/laravel-rust-captcha) ([docs](https://oss.bowerbird.si/captcha/)): the Rust version of this package.
+- [`laravel-go-turnstile`](https://github.com/bowerbird-si/laravel-go-turnstile) ([docs](https://oss.bowerbird.si/go-turnstile/)): hosted Cloudflare Turnstile alternative to self-hosted image captchas.
+- [`laravel-go-disposable-domains`](https://github.com/bowerbird-si/laravel-go-disposable-domains): block disposable email domains alongside captcha challenges on signup.
+<!-- /kit:related -->
+
 ## Contributing
 
 Issues and pull requests are welcome, of any size: bug reports, failing test cases, PHP behaviour the port

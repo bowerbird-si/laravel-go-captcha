@@ -2,8 +2,8 @@
 # `kit upgrade` updates [kit]; the rest is yours. Reference: the kit's README.
 
 [kit]
-version = "0.2.2"
-commit = "9dc6772e8f4ad4ef38a87b71eb00625fc9b8b54d"
+version = "0.3.2"
+commit = "7f36222967538223988e71de6553097976d93889"
 
 [package]
 name = "laravel-go-captcha"
@@ -21,6 +21,14 @@ used_in_bowerbird = false       # true only when Bowerbird runs it
 [readme]
 listed = true                   # true once the package's listing on oss.bowerbird.si is approved; the site lists only packages with true
 scorecard_badge = false         # true once an OpenSSF Scorecard report is published
+
+[[readme.related]]
+package = "laravel-go-turnstile"
+why = "hosted Cloudflare Turnstile alternative to self-hosted image captchas"
+
+[[readme.related]]
+package = "laravel-go-disposable-domains"
+why = "block disposable email domains alongside captcha challenges on signup"
 
 [ci]
 services = ["postgres", "redis"] # started by `kit ci` in CI
