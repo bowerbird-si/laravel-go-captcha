@@ -1,6 +1,6 @@
 # Forms and keyed challenges
 
-Protect web forms with session captchas, wire keyed APIs and SPAs, add a refresh button and inspect verification verdicts in Go handlers.
+Protect web forms with session captchas, wire keyed APIs and SPAs, add a refresh button, customize messages and inspect verification verdicts in Go handlers.
 
 Register `captcha.New(...)` in `laravel.Options.Packages` to install the routes, middleware, validation hooks and template functions automatically.
 
@@ -17,10 +17,7 @@ An omitted URL profile selects `"default"`. The package also installs input midd
 
 ## Session forms (server-rendered HTML)
 
-Use the `captchaSrc` or `captchaImg` template helpers inside a form and attach `captcha.Session()`
-in a parameterless `Rules() validation.Rules` method. Put the form and submission routes in the
-`web` middleware group. The rule reads the live session from the validation context and returns
-a configuration error if that context has no web request.
+Use the `captchaSrc` or `captchaImg` template helpers inside a form and attach `captcha.Session()` in a parameterless `Rules() validation.Rules` method. Put the form and submission routes in the `web` middleware group. The rule reads the live session from the validation context and returns a configuration error if that context has no web request.
 
 ```html
 <form method="post">
@@ -44,18 +41,26 @@ func (f *ContactForm) Rules() validation.Rules {
 }
 ```
 
-Existing `Rules(r *web.Request) (validation.Rules, error)` methods can keep `captcha.Rule(r)`.
-Both rules default to the `"default"` profile. Use `.Profile("contact")` to require another
-profile and request that same profile in the image URL.
+Existing `Rules(r *web.Request) (validation.Rules, error)` methods can keep `captcha.Rule(r)`. Both rules default to the `"default"` profile. Use `.Profile("contact")` to require another profile and request that same profile in the image URL.
 
 `captchaImg` accepts alternating HTML attribute name/value pairs, for example `{{captchaImg "flat" "class" "security-code" "alt" "Security code"}}`.
 
 ## Keyed challenges (APIs, SPAs and multi-tab forms)
 
-Keyed challenges never touch the HTTP session, making them safe across multiple browser tabs, SPAs, mobile apps and JSON APIs:
+Keyed challenges never touch the HTTP session, making them safe across multiple browser tabs, SPAs, mobile apps and JSON APIs.
 
-1. Fetch a challenge from `GET /captcha/api/{profile?}` (or call `captcha.Issue(r, "default")` inside a GET handler).
-2. Submit the answer together with the opaque key in `captcha_key` (or a custom field via `Config.KeyField`).
+1. Request a challenge from `GET /captcha/api/{profile?}`:
+
+```json
+{ "sensitive": false, "key": "q2Zt0f...", "img": "data:image/jpeg;base64,..." }
+```
+
+2. Submit the answer alongside the opaque key in `captcha_key` (or a custom field set via `Config.KeyField`):
+
+```json
+{ "captcha": "x7k2p", "captcha_key": "q2Zt0f..." }
+```
+
 3. Validate with `captcha.Keyed()` (reads sibling `captcha_key`) or `captcha.KeyedWith(key)` (explicit key string):
 
 ```go
@@ -65,17 +70,26 @@ type APIForm struct {
 }
 
 func (f *APIForm) Rules() validation.Rules {
-	return validation.For(f, rule.Field(&f.Captcha, rule.Required, captcha.Keyed()))
+	return validation.For(
+		f,
+		rule.Field(&f.Captcha, rule.Required, captcha.Keyed().Profile("math")),
+	)
 }
 ```
 
-All these rules pass by default when `CAPTCHA_DISABLE=true`, matching PHP's `disable` setting.
-Add `.FailClosedWhenDisabled()` to a session or keyed rule to reject in that case, as in the
-[shared bot-protection recipe](cookbook.md#switch-bot-protection-drivers-without-changing-your-form).
-
 ### Server-rendered keyed forms with refresh
 
-When issuing a keyed challenge inside a web GET handler, call `ch.NoStore(...)` on the response so intermediate caches never store a single-use challenge, and render `{{captchaField .Captcha}}`:
+Call `captcha.Issue(r.Context(), "contact")` inside a web GET handler, wrap the response with `ch.NoStore(...)` so intermediate caches never store a single-use challenge, and render `{{captchaField .Captcha}}`:
+
+```go
+func showContact(r *web.Request) *web.Response {
+	ch, err := captcha.Issue(r, "contact")
+	if err != nil {
+		return web.Fail(err)
+	}
+	return ch.NoStore(web.View("contact", struct{ Captcha captcha.Challenge }{ch}))
+}
+```
 
 ```html
 <form method="post">
@@ -90,13 +104,50 @@ When issuing a keyed challenge inside a web GET handler, call `ch.NoStore(...)` 
 <script src="{{vendorAsset "captcha" "refresh.js"}}"></script>
 ```
 
-Note that marshaling a `captcha.Challenge` struct directly to JSON does **not** emit `img`; call `ch.DataURI()` when building custom JSON payloads, or use the built-in `GET /captcha/api/{profile?}` endpoint.
+Marshaling a `captcha.Challenge` struct directly to JSON does **not** emit `img`; call `ch.DataURI()` when building a custom JSON DTO, or use the built-in `GET /captcha/api/{profile?}` endpoint. Challenges issued from handlers share the same per-client `CAPTCHA_THROTTLE` quota as the built-in routes.
+
+## Custom messages and fail-closed mode
+
+The default failure message is `captcha.DefaultMessage` (`"The :attribute is incorrect."`). Wrap any session or keyed rule with `rule.Message(...)` to customize the error, and chain `.FailClosedWhenDisabled()` when bot protection must reject submissions if `CAPTCHA_DISABLE=true` is set by mistake:
+
+```go
+contactRule := rule.Message(
+	captcha.Session().Profile("contact").FailClosedWhenDisabled(),
+	"The security code did not match. Please try again.",
+)
+
+keyedRule := rule.Message(
+	captcha.KeyedWith(submittedKey).Profile("math").FailClosedWhenDisabled(),
+	"Please solve the math code again.",
+)
+```
+
+- All captcha rules are **implicit**: missing or blank answers fail even without `rule.Required`. Pairing with `rule.Required` lets you give missing answers a distinct message from wrong answers.
+- Plain rules without `.FailClosedWhenDisabled()` pass when `CAPTCHA_DISABLE=true`, matching PHP's `disable` option. See the [shared bot-protection recipe](cookbook.md#switch-bot-protection-drivers-without-changing-your-form).
 
 ## Direct checks and `Verdict` inspection
 
-When you need boolean checks in a custom handler, call `captcha.Check(r, value, captcha.WithProfile("contact"))` or `captcha.CheckKey(ctx, key, value, "contact")`. Note the parameter order on keyed checks: **`value` comes before `profile`**.
+When you need a boolean result in a custom handler, call `captcha.Check(r, value, captcha.WithProfile("contact"))` or `captcha.CheckKey(r.Context(), key, value, "contact")`. Note the parameter order on keyed checks: **`value` comes before `profile`**.
 
-To inspect why verification failed or how many attempts remain, call `captcha.From(ctx).CheckSession(r, value, ...)` or `captcha.From(ctx).CheckKeyed(ctx, key, value, profile)` to receive a `captcha.Verdict { Kind, Remaining }`:
+To inspect why verification failed or how many attempts remain, call `captcha.From(ctx).CheckSession(r, value, ...)` or `captcha.From(ctx).CheckKeyed(ctx, key, value, profile)` to inspect `captcha.Verdict { Kind, Remaining }`:
+
+```go
+verdict, err := captcha.From(r.Context()).CheckKeyed(r.Context(), key, answer, "contact")
+if err != nil {
+	return err
+}
+
+switch verdict.Kind {
+case captcha.Passed:
+	// Verified and atomically consumed.
+case captcha.Wrong:
+	if verdict.Remaining == 0 {
+		// Final attempt spent; issue a fresh challenge.
+	}
+case captcha.Exhausted, captcha.Expired, captcha.Missing, captcha.ProfileMismatch:
+	// Challenge can no longer be satisfied; issue a fresh challenge.
+}
+```
 
 - `captcha.Passed` — verified and atomically consumed.
 - `captcha.Wrong` — answer did not match; `Remaining == 0` means the final attempt was just spent and the client must refresh; `Remaining == -1` means unlimited attempts.
@@ -104,6 +155,6 @@ To inspect why verification failed or how many attempts remain, call `captcha.Fr
 
 ## Next steps
 
-- Configure production stores, `TrustStore` and rate limits in [Security and deployment](security-and-deployment.md).
+- Configure production stores, `TrustStore`, key rotation and rate limits in [Security and deployment](security-and-deployment.md).
 - Copy tested examples from the [Cookbook](cookbook.md).
 - Look up sentinel errors in [Troubleshooting](troubleshooting.md).

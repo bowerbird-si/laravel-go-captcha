@@ -83,6 +83,16 @@ Match sentinel errors with `errors.Is`.
 - **Cause:** By default `laravel-go-captcha` prevents `captcha` and `captcha_key` from flashing into the session on redirect, but a renamed or shared field such as `challenge` can be flashed if binding fails before the captcha rule runs or when another driver runs without the captcha package.
 - **Fix:** Set `cfg.Field = "challenge"` in `captcha.New(...)`, or add `"challenge"` to `web.Errors.DontFlash` when other forms still use `captcha` or another provider handles the route.
 
+### Visitors see someone else's challenge or `Missing` immediately on first submit
+
+- **Cause:** A CDN or reverse proxy cached `GET /captcha/*` or a server-rendered page embedding a keyed challenge, serving the same single-use challenge ID to multiple visitors.
+- **Fix:** Exclude `/captcha/*` from CDN caching (built-in endpoints already emit `Cache-Control: no-store`) and wrap every handler response that embeds a keyed challenge in `ch.NoStore(resp)`.
+
+### Answer with leading spaces over 256 bytes fails even though the code is correct
+
+- **Cause:** HTTP rules enforce a 256-byte limit on raw answers **before** whitespace trimming, and exceeding 256 bytes counts as a wrong attempt on the live challenge.
+- **Fix:** Keep captcha input fields bounded (for example `maxlength="32"` in HTML) and do not pad submitted answers before sending them.
+
 ## Next steps
 
 - Review production store and concurrency details in [Security and deployment](security-and-deployment.md).

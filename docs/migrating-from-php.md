@@ -81,8 +81,20 @@ These differences are deliberate. Each one is tested against the PHP behaviour.
   `ParsePHPConfig` reads an exported PHP config.
 - **Lumen routes and output buffering.** They don't apply to Laravel for Go.
 
-To move a config file, export it with `json_encode(config('captcha'))` and read it with
-`captcha.ParsePHPConfig`.
+To move a config file, export it with `json_encode(config('captcha'))` and import it with `captcha.ParsePHPConfig`:
+
+```go
+imported, err := captcha.ParsePHPConfig(phpConfigJSON)
+if err != nil {
+	return err
+}
+pkg := captcha.New(func(cfg *captcha.Config) {
+	*cfg = imported
+	cfg.Store = "redis"
+})
+```
+
+`ParsePHPConfig` ignores top-level `driver`, profile `encrypt` and unknown keys, rejects non-positive `expire` values (use `captcha.NoDeadline` in Go if you want no per-challenge deadline), and starts each profile from `captcha.Defaults()`.
 
 ## Next steps
 
