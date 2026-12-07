@@ -47,8 +47,8 @@ Show the image and an input in your template:
 <input name="captcha" autocomplete="off">
 ```
 
-Check the answer with the `captcha.Rule` validation rule. It needs the request, so build it in the form's
-`Rules(r *web.Request)` method:
+Check the answer with `captcha.Session()` in a parameterless `Rules() validation.Rules` method on a route
+in the `web` middleware group:
 
 ```go
 type ContactForm struct {
@@ -56,19 +56,20 @@ type ContactForm struct {
 	Captcha string `json:"captcha"`
 }
 
-func (f *ContactForm) Rules(r *web.Request) (validation.Rules, error) {
+func (f *ContactForm) Rules() validation.Rules {
 	return validation.For(f,
 		rule.Field(&f.Message, rule.Required),
-		rule.Field(&f.Captcha, rule.Required, captcha.Rule(r)),
-	), nil
+		rule.Field(&f.Captcha, rule.Required, captcha.Session()),
+	)
 }
 ```
 
 A correct answer passes once. Reusing it, a wrong answer, an expired challenge or a challenge for another
 profile all fail with "The captcha is incorrect." (the message names the field). The rule fails a missing
-or empty answer even without `rule.Required`.
+or empty answer even without `rule.Required`. Existing `Rules(r *web.Request) (validation.Rules, error)`
+forms can also use `captcha.Rule(r)`.
 
-For another profile, name it in both places: `{{captchaSrc "flat"}}` and `captcha.Rule(r).Profile("flat")`.
+For another profile, name it in both places: `{{captchaSrc "flat"}}` and `captcha.Session().Profile("flat")`.
 
 ## A keyed form for an API
 
@@ -150,7 +151,7 @@ case captcha.Expired, captcha.Exhausted, captcha.Missing, captcha.ProfileMismatc
 ## Next steps
 
 - Customize profiles, alphabets, and environment variables in [Configuration](configuration.md).
-- Wire session forms and stateless keyed APIs in [Forms and keyed challenges](forms-and-keyed.md).
+- Wire session forms, keyed APIs and `FailClosedWhenDisabled()` in [Forms and keyed challenges](forms-and-keyed.md).
 - Review production store requirements in [Security and deployment](security-and-deployment.md).
-- Record answers in tests with [Testing](testing.md) and browse recipes in the [Cookbook](cookbook.md).
+- Record answers in tests with [Testing](testing.md) and browse recipes (including [switching bot-protection drivers](cookbook.md#switch-bot-protection-drivers-without-changing-your-form)) in the [Cookbook](cookbook.md).
 - Diagnose store, quota, and `Verdict` issues in [Troubleshooting](troubleshooting.md).

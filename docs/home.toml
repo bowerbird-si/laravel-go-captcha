@@ -4,7 +4,7 @@ install = "go get github.com/bowerbird-si/laravel-go-captcha"
 
 [[feature]]
 title = "Session and keyed captchas"
-text = "A session captcha for server-rendered forms, and a keyed one for APIs and single-page apps that never touches the session."
+text = "Parameterless `captcha.Session()` for web forms, `captcha.Keyed()` for stateless APIs and SPAs, plus `.FailClosedWhenDisabled()` when switching bot-protection providers."
 
 [[feature]]
 title = "mews/captcha's profiles and drawing"
@@ -28,15 +28,15 @@ text = "`ParsePHPConfig` reads an exported `config('captcha')`, and the guide ma
 
 [[example]]
 title = "A session form"
-text = "Register the package, show the image, and check the answer with the rule."
+text = "Register the package, show the image, and validate the answer with `captcha.Session()` on a `web` route."
 lang = "go"
 code = '''
 // bootstrap/app.go
 Packages: []laravel.Package{captcha.New()},
 
 // The form: <img src="{{captchaSrc "default"}}"> and <input name="captcha">
-func (f *ContactForm) Rules(r *web.Request) (validation.Rules, error) {
-	return validation.For(f, rule.Field(&f.Captcha, rule.Required, captcha.Rule(r))), nil
+func (f *ContactForm) Rules() validation.Rules {
+	return validation.For(f, rule.Field(&f.Captcha, rule.Required, captcha.Session()))
 }
 '''
 
@@ -52,5 +52,22 @@ type KeyedForm struct {
 
 func (f *KeyedForm) Rules() validation.Rules {
 	return validation.For(f, rule.Field(&f.Captcha, rule.Required, captcha.Keyed()))
+}
+'''
+
+[[example]]
+title = "Switchable bot protection"
+text = "Opt into `FailClosedWhenDisabled()` when startup config chooses between image captchas and a hosted provider such as Cloudflare Turnstile, so `CAPTCHA_DISABLE=true` rejects instead of bypassing."
+lang = "go"
+code = '''
+func challengeRule(driver string) (validation.Rule, error) {
+	switch driver {
+	case "captcha":
+		return captcha.Session().FailClosedWhenDisabled(), nil
+	case "keyed":
+		return captcha.Keyed().FailClosedWhenDisabled(), nil
+	default:
+		return nil, fmt.Errorf("unknown bot-protection driver %q", driver)
+	}
 }
 '''

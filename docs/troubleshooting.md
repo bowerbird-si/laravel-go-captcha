@@ -67,6 +67,22 @@ Match sentinel errors with `errors.Is`.
 - **Cause:** Default profiles allow **one** attempt (`Attempts: 1`). The first wrong answer spends the challenge.
 - **Fix:** Refresh the captcha after a failed attempt, or raise `profile.Attempts` intentionally.
 
+### `captcha.Session()` fails with a `web` middleware group error
+
+- **Symptom:** Validation returns `captcha: captcha.Session needs the web middleware group (StartSession), or pass the request with captcha.Rule(r)`.
+- **Cause:** The route running `captcha.Session()` is not inside the `web` middleware group, so the validation context carries no session-enabled `*web.Request`.
+- **Fix:** Mount the form's GET and POST routes in the `web` group, pass the request explicitly with `captcha.Rule(r)`, or switch to `captcha.Keyed()` for stateless JSON APIs.
+
+### `CAPTCHA_DISABLE=true` or `captchatest.Disable()` rejects submissions
+
+- **Cause:** The rule chains `.FailClosedWhenDisabled()`, which logs `captcha: rejecting submission because session captcha is disabled` (or `keyed captcha is disabled`) and returns the ordinary validation failure instead of bypassing validation.
+- **Fix:** Keep captcha enabled when the CAPTCHA driver is active, and use `captchatest.Record(pkg)` in tests instead of `captchatest.Disable()`. If you want `CAPTCHA_DISABLE=true` to pass in a single-provider app, omit `.FailClosedWhenDisabled()`. See the [shared bot-protection recipe](cookbook.md#switch-bot-protection-drivers-without-changing-your-form).
+
+### A custom `challenge` field is flashed back into old input
+
+- **Cause:** By default `laravel-go-captcha` prevents `captcha` and `captcha_key` from flashing into the session on redirect, but a renamed or shared field such as `challenge` can be flashed if binding fails before the captcha rule runs or when another driver runs without the captcha package.
+- **Fix:** Set `cfg.Field = "challenge"` in `captcha.New(...)`, or add `"challenge"` to `web.Errors.DontFlash` when other forms still use `captcha` or another provider handles the route.
+
 ## Next steps
 
 - Review production store and concurrency details in [Security and deployment](security-and-deployment.md).

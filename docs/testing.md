@@ -10,7 +10,7 @@ Use `captchatest.Disable()` for tests that exercise unrelated form behavior and 
 client := laraveltest.New(t, options, captchatest.Disable())
 ```
 
-`captchatest.Disable()` sets `CAPTCHA_DISABLE=true` on that test application only: validation rules pass and the captcha HTTP routes are not registered. Note that direct `pkg.Check` / `pkg.CheckKeyed` calls are not bypassed by `CAPTCHA_DISABLE`.
+`captchatest.Disable()` sets `CAPTCHA_DISABLE=true` on that test application only: plain validation rules pass and the captcha HTTP routes are not registered. Note that direct `pkg.Check` / `pkg.CheckKeyed` calls are not bypassed by `CAPTCHA_DISABLE`, and rules built with `.FailClosedWhenDisabled()` still reject submissions when disabled—test [shared bot-protection forms](cookbook.md#switch-bot-protection-drivers-without-changing-your-form) with `captchatest.Record(pkg)` instead.
 
 ## Answer a session form challenge
 
@@ -34,7 +34,7 @@ client.Post("/contact", url.Values{
 
 ## Answer a keyed API challenge
 
-For JSON endpoints protected by `captcha.KeyedRule`, fetch `/captcha/api/{profile}` first, decode the returned `key`, and look up the matching answer with `rec.AnswerFor(t, key)`:
+For JSON endpoints protected by `captcha.Keyed()`, fetch `/captcha/api/{profile}` first, decode the returned `key`, and look up the matching answer with `rec.AnswerFor(t, key)`:
 
 ```go
 res := client.GetJSON("/captcha/api/default").AssertOK()

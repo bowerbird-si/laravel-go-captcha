@@ -1,6 +1,6 @@
 # Cookbook
 
-Tested Go recipes for contact forms, keyed JSON APIs, server-rendered keyed forms, PHP config import, direct `Verdict` checks and `captchatest.Record` tests.
+Tested Go recipes for contact forms, switching bot-protection drivers, keyed APIs, refresh flows, PHP config import, `Verdict` checks and `captchatest`.
 
 Each recipe runs under `go test ./...` in `cookbook_test.go`, `session_rule_test.go` or `example_test.go`.
 
@@ -118,6 +118,14 @@ built-in image route.
 </form>
 {{template "challengeScripts" .}}
 ```
+
+To pair this pattern with Cloudflare Turnstile as the hosted driver, follow the companion
+[shared challenge recipe in `laravel-go-turnstile`](https://oss.bowerbird.si/go-turnstile/docs/cookbook/#shared-challenge):
+return `laravelturnstile.Rule()` for the `"turnstile"` case, render
+`{{turnstileWidget "data-response-field-name" "challenge"}}` and `{{turnstileScripts}}` in the
+shared partials, and add `"challenge"` to `laravelturnstile.Config.DontFlashFields`. In tests,
+exercise the CAPTCHA branch with `captchatest.Record(pkg)` rather than `captchatest.Disable()`,
+because `FailClosedWhenDisabled()` rejects disabled captchas.
 
 ## Sessionless keyed API for SPAs and mobile apps
 

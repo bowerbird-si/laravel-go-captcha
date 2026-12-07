@@ -15,14 +15,14 @@ Challenges are rendered and verified on your own server using keyed HMAC-SHA256 
 | If you want to… | Read |
 | --- | --- |
 | Configure profiles, fonts, backgrounds, limits and PHP config import | [Configuration](configuration.md) |
-| Build session forms, keyed APIs, refresh buttons and direct `Verdict` checks | [Forms and keyed challenges](forms-and-keyed.md) |
+| Build session forms (`captcha.Session()`), keyed APIs, `FailClosedWhenDisabled()`, refresh buttons and `Verdict` checks | [Forms and keyed challenges](forms-and-keyed.md) |
 | Test forms and record real challenge answers with `captchatest` | [Testing](testing.md) |
 
 ## Cookbook
 
 | If you want to… | Read |
 | --- | --- |
-| Copy tested Go recipes for web forms, keyed APIs, server-rendered refresh flows, PHP config import and `captchatest` | [Cookbook](cookbook.md) |
+| Copy tested Go recipes for web forms, switching bot-protection drivers (including Turnstile), keyed APIs, refresh flows, PHP config import and `captchatest` | [Cookbook](cookbook.md) |
 
 ## Operations and security
 
