@@ -2,6 +2,48 @@
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-11
+
+Requires go.laravel.com v0.3.0 (was v0.2.0).
+
+### Changed
+
+- **Breaking:** requires `go.laravel.com` v0.3.0 (was v0.2.0).
+- Expand the guides for form validation, keyed verdicts, and deployment.
+
+### Security
+
+- Update `golang.org/x/net` to v0.64.0 for the fix in GO-2026-7051.
+
+### Migration from 0.2
+
+Before, your application's `go.mod` listed:
+
+```go
+require (
+    github.com/bowerbird-si/laravel-go-captcha v0.2.0
+    go.laravel.com v0.2.0
+)
+```
+
+Update both dependencies:
+
+```sh
+go get go.laravel.com@v0.3.0 github.com/bowerbird-si/laravel-go-captcha@v0.3.0
+go mod tidy
+```
+
+After, your `go.mod` should list:
+
+```go
+require (
+    github.com/bowerbird-si/laravel-go-captcha v0.3.0
+    go.laravel.com v0.3.0
+)
+```
+
+The Go 1.27 minimum is unchanged. No package API changes are needed.
+
 ## [0.2.0] - 2026-12-07
 
 ### Added
