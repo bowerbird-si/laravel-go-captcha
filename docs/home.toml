@@ -1,6 +1,6 @@
 tagline = "A self-hosted image captcha for Laravel for Go, ported from mews/captcha"
 lead = "Draws the captcha on your own server and checks the answer there, so nothing goes to a third party. It keeps mews/captcha's profiles, routes and rules, and is tested against fixtures the PHP package generates. Each challenge passes at most once."
-install = "go get github.com/bowerbird-si/laravel-go-captcha"
+install = "go get github.com/bowerbird-si/laravel-go-captcha@v0.3.0"
 
 [[feature]]
 title = "Session and keyed captchas"

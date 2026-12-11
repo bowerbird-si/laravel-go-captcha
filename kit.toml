@@ -39,5 +39,5 @@ CAPTCHA_TEST_POSTGRES_URL = "{postgres_url}"
 CAPTCHA_TEST_REDIS_URL = "{redis_url}"
 
 [ci.skip]
-test-386 = "root package imports go.laravel.com@v0.2.0/pagination (maxPage overflows 32-bit int)"
+test-386 = "root package imports go.laravel.com@v0.3.0/pagination (maxPage overflows 32-bit int)"
 # step = "Why this step doesn't apply, in a sentence."

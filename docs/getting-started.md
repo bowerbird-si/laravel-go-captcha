@@ -15,8 +15,10 @@ Install the package, protect a first form with a session captcha, and add a keye
 ## Install
 
 ```sh
-go get github.com/bowerbird-si/laravel-go-captcha
+go get github.com/bowerbird-si/laravel-go-captcha@v0.3.0
 ```
+
+Requires Go 1.27 or newer and `go.laravel.com` v0.3.0.
 
 Add the package to your application:
 

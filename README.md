@@ -9,12 +9,12 @@ keyed modes, one-time challenges and validation rules. It follows [mews/captcha]
 3.5 and is tested against fixtures that the PHP package itself generates. The image is drawn and the
 answer checked on your own server; nothing is sent to a third party.
 
-**Status:** alpha. v0.1.0 is the first release; the API may still change before 1.0.
+**Status:** alpha. The API may still change before 1.0.
 
 ## Quick start
 
 ```sh
-go get github.com/bowerbird-si/laravel-go-captcha
+go get github.com/bowerbird-si/laravel-go-captcha@v0.3.0
 ```
 
 Register the package, show the image, and check the answer with the rule:
@@ -86,7 +86,7 @@ See the [guide](docs/index.md): [getting started](docs/getting-started.md),
 <!-- kit:compatibility -->
 | Module | Framework | Lowest supported | Latest tested | Go |
 | --- | --- | --- | --- | --- |
-| `github.com/bowerbird-si/laravel-go-captcha` | `go.laravel.com` v0.2.0 | v0.2.0 | v0.2.0 | 1.27 |
+| `github.com/bowerbird-si/laravel-go-captcha` | `go.laravel.com` v0.3.0 | v0.3.0 | v0.3.0 | 1.27 |
 <!-- /kit:compatibility -->
 
 <!-- kit:counts -->
