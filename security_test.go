@@ -61,6 +61,9 @@ func (s *interruptedStore) Get(ctx context.Context, key string) ([]byte, error) 
 	if s.cancelOnRead != nil {
 		s.cancelOnRead()
 		s.cancelOnRead = nil
+		// go.laravel.com v0.4.0 propagates POST parent cancellation via
+		// context.AfterFunc; wait for the derived request context to observe it.
+		<-ctx.Done()
 	}
 	return raw, err
 }
